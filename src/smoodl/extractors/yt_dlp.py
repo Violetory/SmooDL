@@ -112,6 +112,7 @@ class YtDlpExtractor:
                 filename_hint=f"{title or item.get('id') or 'video'}.{extension}",
                 tool_metadata={
                     "source_id": item.get("id"),
+                    "info_json": item,
                     "requires_merge": bool(item.get("requested_formats")),
                 },
             )

@@ -93,7 +93,17 @@ class DefaultMaterializer:
                 )
             if cookie_file := self._settings.cookie_file_for(job.source_url, "yt-dlp"):
                 arguments.extend(("--cookies", str(cookie_file)))
-            arguments.append(job.source_url)
+            # Reuse inspection metadata instead of requesting the post again.
+            # A second extraction can trigger platform rate limits and, for a
+            # multi-video post, download unrelated assets a second time.
+            info = variant.tool_metadata.get("info_json")
+            if isinstance(info, dict):
+                info_path = directory / "source.info.json"
+                info_path.write_text(json.dumps(info), encoding="utf-8")
+                info_path.chmod(0o600)
+                arguments.extend(("--load-info-json", str(info_path)))
+            else:
+                arguments.append(variant.url)
             await self._runner.run(
                 "yt-dlp",
                 *arguments,
