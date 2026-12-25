@@ -1,0 +1,293 @@
+"""Douyin photo posts from first-party page data and the web detail endpoint."""
+
+import json
+import re
+from html.parser import HTMLParser
+from http.cookiejar import LoadError, MozillaCookieJar
+from typing import Any
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
+
+import httpx
+
+from smoodl.config import Settings
+from smoodl.domain import DownloadStrategy, MediaAsset, MediaKind, MediaPost, MediaVariant
+from smoodl.errors import SmooDLError
+from smoodl.extractors.base import host_matches
+from smoodl.services.network import validate_public_url
+
+_USER_AGENT = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+    "AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"
+)
+_HEADERS = {"User-Agent": _USER_AGENT, "Referer": "https://www.douyin.com/"}
+_MAX_METADATA_BYTES = 4 * 1024 * 1024
+
+
+class DouyinExtractor:
+    name = "douyin-photo"
+    priority = 200
+    platforms = ("douyin",)
+    domains = ("douyin.com", "iesdouyin.com")
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def supports(self, url: str) -> bool:
+        return urlparse(url).scheme in {"http", "https"} and host_matches(url, self.domains)
+
+    def _client(self) -> httpx.AsyncClient:
+        cookies = httpx.Cookies()
+        if path := self._settings.douyin_cookies_file:
+            jar = MozillaCookieJar(str(path))
+            try:
+                jar.load(ignore_discard=True, ignore_expires=True)
+            except (OSError, LoadError) as error:
+                raise SmooDLError(
+                    "DOUYIN_COOKIE_CONFIG", "服务器无法读取抖音 Cookie 文件，请检查配置。", 503
+                ) from error
+            for cookie in jar:
+                # Netscape exporters commonly use zero for session-cookie expiry.
+                if cookie.expires == 0:
+                    cookie.expires = None
+                if cookie.is_expired():
+                    continue
+                # Only first-party session cookies belong in metadata requests.
+                if cookie.domain.lstrip(".") in self.domains or any(
+                    cookie.domain.endswith(f".{domain}") for domain in self.domains
+                ):
+                    cookies.jar.set_cookie(cookie)
+        return httpx.AsyncClient(
+            cookies=cookies,
+            headers=_HEADERS,
+            timeout=self._settings.extractor_socket_timeout_seconds,
+            follow_redirects=False,
+        )
+
+    async def normalize_url(self, url: str) -> str:
+        url = url.strip()
+        if not self.supports(url):
+            raise SmooDLError("UNSUPPORTED_URL", "请提供有效的抖音作品链接。", 422)
+        if source_id := _source_id(url):
+            return f"https://www.douyin.com/note/{source_id}"
+        async with self._client() as client:
+            resolved, _ = await self._fetch(client, url, stop_at_post=True)
+        if source_id := _source_id(resolved):
+            return f"https://www.douyin.com/note/{source_id}"
+        raise SmooDLError("DOUYIN_INVALID_LINK", "未找到抖音作品 ID，请使用作品分享链接。", 422)
+
+    async def inspect(self, url: str) -> MediaPost:
+        source_id = _source_id(url) if self.supports(url) else None
+        if not source_id:
+            raise SmooDLError("DOUYIN_INVALID_LINK", "未找到抖音作品 ID。", 422)
+        endpoints = (
+            f"https://www.iesdouyin.com/share/note/{source_id}/",
+            # Without the web client's version fields, photo posts may be filtered
+            # as `images_base` even when the same session can view them normally.
+            "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+            "?device_platform=webapp&aid=6383&channel=channel_pc_web"
+            f"&version_code=170400&update_version_code=170400&aweme_id={source_id}",
+        )
+        last_error: SmooDLError | None = None
+        async with self._client() as client:
+            for endpoint in endpoints:
+                try:
+                    _, body = await self._fetch(client, endpoint)
+                except SmooDLError as error:
+                    if error.code not in {"DOUYIN_ACCESS_RESTRICTED", "UPSTREAM_UNREACHABLE"}:
+                        raise
+                    last_error = error
+                    continue
+                for data in _page_data(body):
+                    if item := _find_post(data, source_id):
+                        try:
+                            return _photo_post(item, source_id)
+                        except SmooDLError as error:
+                            if error.code != "DOUYIN_ACCESS_RESTRICTED":
+                                raise
+        if last_error and last_error.code == "UPSTREAM_UNREACHABLE":
+            raise last_error
+        raise _restricted()
+
+    async def _fetch(
+        self, client: httpx.AsyncClient, url: str, *, stop_at_post: bool = False
+    ) -> tuple[str, str]:
+        try:
+            for _ in range(6):
+                if not self.supports(url) or urlparse(url).username is not None:
+                    raise SmooDLError("UNSAFE_MEDIA_URL", "抖音链接重定向到了不允许的地址。", 422)
+                await validate_public_url(url)
+                if stop_at_post and _source_id(url):
+                    return url, ""
+                async with client.stream("GET", url) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise SmooDLError("DOUYIN_INVALID_LINK", "抖音跳转地址为空。", 422)
+                        url = urljoin(url, location)
+                        continue
+                    if response.status_code in {401, 403, 429}:
+                        raise _restricted()
+                    response.raise_for_status()
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > _MAX_METADATA_BYTES:
+                            raise SmooDLError(
+                                "DOUYIN_INVALID_RESPONSE", "抖音页面数据超过解析限制。", 502
+                            )
+                    return url, body.decode("utf-8", errors="replace")
+            raise SmooDLError("DOUYIN_INVALID_LINK", "抖音链接跳转次数过多。", 422)
+        except httpx.HTTPError as error:
+            raise SmooDLError(
+                "UPSTREAM_UNREACHABLE", "服务器无法访问抖音，请稍后重试或检查出站网络。", 502, True
+            ) from error
+
+
+def _restricted() -> SmooDLError:
+    return SmooDLError(
+        "DOUYIN_ACCESS_RESTRICTED",
+        "抖音未返回作品数据，可能需要完成平台验证或在服务器配置有效的抖音 Cookie；"
+        "也请确认作品仍可公开访问。",
+        422,
+    )
+
+
+def _source_id(url: str) -> str | None:
+    parsed = urlparse(url)
+    match = re.search(r"/(?:share/)?(?:note|video|slides)/(\d{10,25})(?:/|$)", parsed.path)
+    if match:
+        return match.group(1)
+    for key in ("modal_id", "aweme_id"):
+        value = parse_qs(parsed.query).get(key, [""])[0]
+        if re.fullmatch(r"\d{10,25}", value):
+            return value
+    return None
+
+
+class _Scripts(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.scripts: list[str] = []
+        self._parts: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self._parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._parts is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._parts is not None:
+            self.scripts.append("".join(self._parts))
+            self._parts = None
+
+
+def _page_data(body: str) -> list[Any]:
+    parser = _Scripts()
+    parser.feed(body)
+    values = []
+    for text in [body, *parser.scripts]:
+        match = re.search(r"(?:window\.)?_ROUTER_DATA\s*=\s*", text)
+        text = text[match.end() :] if match else text.strip()
+        # RENDER_DATA encodes its entire JSON document. Ordinary JSON may
+        # contain signed URLs: decoding those would corrupt query signatures.
+        if text.lower().startswith(("%7b", "%5b", "%22")):
+            text = unquote(text)
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text)
+            if isinstance(value, str):
+                value = json.loads(value)
+            values.append(value)
+        except (ValueError, RecursionError):
+            continue
+    return values
+
+
+def _find_post(data: Any, source_id: str) -> dict[str, Any] | None:
+    pending = [data]
+    candidate = None
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            if str(value.get("aweme_id", value.get("awemeId", ""))) == source_id:
+                if isinstance(value.get("images"), list) and value["images"]:
+                    return value
+                # filter_detail also contains aweme_id but is not post metadata.
+                if "video" in value or "images" in value:
+                    candidate = value
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return candidate
+
+
+def _image_url(image: dict[str, Any]) -> str | None:
+    for variant in (image, image.get("display_image"), image.get("origin_image")):
+        if not isinstance(variant, dict):
+            continue
+        urls = variant.get("url_list", variant.get("urlList", []))
+        if isinstance(urls, list):
+            for url in urls:
+                if isinstance(url, str) and urlparse(url).scheme in {"http", "https"}:
+                    return url
+    return None
+
+
+def _dimension(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _photo_post(item: dict[str, Any], source_id: str) -> MediaPost:
+    images = item.get("images")
+    if not isinstance(images, list) or not images:
+        video = item.get("video")
+        if isinstance(video, dict) and video.get("play_addr"):
+            raise SmooDLError("DOUYIN_NOT_PHOTO_POST", "该作品是视频，请使用抖音图文链接。", 422)
+        raise _restricted()
+    assets = []
+    for index, image in enumerate(images, start=1):
+        url = _image_url(image) if isinstance(image, dict) else None
+        if not url:
+            raise SmooDLError(
+                "DOUYIN_INCOMPLETE_POST", "抖音返回的图片数据不完整，请稍后重试。", 502, True
+            )
+        width, height = _dimension(image.get("width")), _dimension(image.get("height"))
+        match = re.search(r"\.(jpe?g|png|webp|avif)(?:$|[:~])", urlparse(url).path, re.I)
+        extension = match.group(1).lower() if match else "jpg"
+        variant = MediaVariant(
+            url=url,
+            container=extension,
+            mime_type=f"image/{'jpeg' if extension in {'jpg', 'jpeg'} else extension}",
+            width=width,
+            height=height,
+            strategy=DownloadStrategy.DIRECT,
+            filename_hint=f"douyin-{source_id}-{index:02d}.{extension}",
+            headers=dict(_HEADERS),
+        )
+        assets.append(
+            MediaAsset(
+                index=index,
+                kind=MediaKind.IMAGE,
+                title=f"图片 {index}",
+                thumbnail_url=url,
+                thumbnail_headers=dict(_HEADERS),
+                width=width,
+                height=height,
+                variants=[variant],
+            )
+        )
+    author = item.get("author")
+    return MediaPost(
+        platform="douyin",
+        source_id=source_id,
+        kind=MediaKind.IMAGE,
+        title=item.get("desc") if isinstance(item.get("desc"), str) else None,
+        author=(
+            author["nickname"]
+            if isinstance(author, dict) and isinstance(author.get("nickname"), str)
+            else None
+        ),
+        assets=assets,
+    )

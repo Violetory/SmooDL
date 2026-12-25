@@ -2,7 +2,13 @@ from dataclasses import dataclass
 
 from smoodl.api.presenter import JobPresenter
 from smoodl.config import Settings
-from smoodl.extractors import ExtractorRegistry, GalleryDlExtractor, YtDlpExtractor
+from smoodl.extractors import (
+    DouyinExtractor,
+    ExtractorRegistry,
+    GalleryDlExtractor,
+    XiaohongshuExtractor,
+    YtDlpExtractor,
+)
 from smoodl.services.jobs import JobService
 from smoodl.services.materializer import DefaultMaterializer, Materializer
 from smoodl.services.process import CommandRunner
@@ -32,6 +38,8 @@ class AppContainer:
         storage = LocalArtifactStorage(resolved.artifact_dir)
         registry = ExtractorRegistry(
             [
+                DouyinExtractor(resolved),
+                XiaohongshuExtractor(resolved),
                 YtDlpExtractor(resolved, runner),
                 GalleryDlExtractor(resolved, runner),
             ],

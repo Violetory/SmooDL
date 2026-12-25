@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     http_timeout_seconds: int = 60
     yt_dlp_cookies_file: Path | None = None
     gallery_dl_cookies_file: Path | None = None
+    douyin_cookies_file: Path | None = None
     platform_cookies_dir: Path | None = None
 
     def cookie_file_for(self, url: str, tool: str) -> Path | None:

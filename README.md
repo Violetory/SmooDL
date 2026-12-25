@@ -12,6 +12,7 @@ The repository contains the first server MVP:
 - asynchronous inspection and materialization jobs;
 - YouTube and generic video extraction through `yt-dlp`;
 - image collection extraction through `gallery-dl`;
+- a native Douyin photo-post adapter with ordered image selection and optional private cookies;
 - direct image downloading without re-encoding;
 - local artifact storage, signed downloads, Range support, and SSE progress;
 - a signed, source-controlled Apple Shortcut workflow under `shortcuts/`;
@@ -88,6 +89,23 @@ SMOODL_DOWNLOAD_TOKEN_TTL_SECONDS=3600
 SMOODL_MAX_DOWNLOAD_BYTES=2147483648
 SMOODL_YT_DLP_COOKIES_FILE=
 SMOODL_GALLERYDL_COOKIES_FILE=
+SMOODL_DOUYIN_COOKIES_FILE=
 ```
 
 The in-memory job store is intended for the first local MVP. The documented production path replaces it with PostgreSQL/Redis without changing the public API or domain contracts. The VPS keeps API authentication enabled. An optional `SMOODL_SHORTCUT_API_KEY` gives the Shortcut a separately revocable credential alongside `SMOODL_API_KEY`. Users enter their key during import; the shared template must not embed a reusable secret.
+
+### Douyin photo posts
+
+The `douyin-photo` adapter accepts `v.douyin.com` share links and Douyin
+`/note/`, `/share/note/`, `/share/slides/` and `modal_id` links. It reads first-party
+page metadata or the web detail endpoint, preserves image order, and uses the
+existing `awaiting_selection` → `/job/materialize` flow. Downloads keep the
+returned image bytes; watermark status remains unknown. Video-only posts are
+outside this adapter's scope.
+
+Douyin may return an empty response or require verification, including for
+public posts. These cases fail with `DOUYIN_ACCESS_RESTRICTED`, rather than
+waiting indefinitely. An optional Netscape-format cookie file is configured
+with `SMOODL_DOUYIN_COOKIES_FILE`. Cookies are scoped to Douyin metadata requests
+and are never included in API responses or image CDN requests. Cookies may
+expire or remain unusable from a different server IP; they do not guarantee access.
