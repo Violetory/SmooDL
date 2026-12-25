@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 media = [
   "gallery-dl>=1.30,<2",
-  "yt-dlp>=2025.1.1",
+  "yt-dlp[curl-cffi]>=2025.1.1",
   "yt-dlp-ejs>=0.8,<1",
 ]
 
