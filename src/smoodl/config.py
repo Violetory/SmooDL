@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,31 @@ class Settings(BaseSettings):
     http_timeout_seconds: int = 60
     yt_dlp_cookies_file: Path | None = None
     gallery_dl_cookies_file: Path | None = None
+    platform_cookies_dir: Path | None = None
+
+    def cookie_file_for(self, url: str, tool: str) -> Path | None:
+        """Select a site's private cookie jar without exposing other site sessions."""
+        host = (urlparse(url).hostname or "").lower().rstrip(".")
+        sites = {
+            "instagram": ("instagram.com",),
+            "xiaohongshu": ("xiaohongshu.com", "xhslink.cn", "xhslink.com"),
+            "tiktok": ("tiktok.com",),
+            "x": ("x.com", "twitter.com"),
+            "youtube": ("youtube.com", "youtu.be"),
+            "pinterest": ("pinterest.com", "pin.it"),
+        }
+        if self.platform_cookies_dir:
+            for platform, domains in sites.items():
+                if any(host == domain or host.endswith(f".{domain}") for domain in domains):
+                    path = self.platform_cookies_dir / f"{platform}.txt"
+                    if path.is_file():
+                        return path
+                    break
+        if tool == "yt-dlp":
+            return self.yt_dlp_cookies_file
+        if tool == "gallery-dl":
+            return self.gallery_dl_cookies_file
+        return None
 
     @property
     def artifact_dir(self) -> Path:

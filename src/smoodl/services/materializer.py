@@ -91,8 +91,8 @@ class DefaultMaterializer:
                         "mp4",
                     )
                 )
-            if self._settings.yt_dlp_cookies_file:
-                arguments.extend(("--cookies", str(self._settings.yt_dlp_cookies_file)))
+            if cookie_file := self._settings.cookie_file_for(job.source_url, "yt-dlp"):
+                arguments.extend(("--cookies", str(cookie_file)))
             arguments.append(job.source_url)
             await self._runner.run(
                 "yt-dlp",

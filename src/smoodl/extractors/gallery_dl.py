@@ -53,8 +53,8 @@ class GalleryDlExtractor:
             "--http-timeout", str(self._settings.extractor_socket_timeout_seconds),
             "--retries", "0",
         ]
-        if self._settings.gallery_dl_cookies_file:
-            arguments.extend(("--cookies", str(self._settings.gallery_dl_cookies_file)))
+        if cookie_file := self._settings.cookie_file_for(url, self.name):
+            arguments.extend(("--cookies", str(cookie_file)))
         arguments.append(url)
         result = await self._runner.run(
             "gallery-dl",

@@ -72,8 +72,8 @@ class YtDlpExtractor:
         ]
         if shutil.which("deno") is not None:
             arguments.extend(("--js-runtimes", "deno"))
-        if self._settings.yt_dlp_cookies_file:
-            arguments.extend(("--cookies", str(self._settings.yt_dlp_cookies_file)))
+        if cookie_file := self._settings.cookie_file_for(url, self.name):
+            arguments.extend(("--cookies", str(cookie_file)))
         arguments.append(url)
 
         result = await self._runner.run(
