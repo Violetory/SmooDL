@@ -65,18 +65,12 @@ escaped_base_url=$(printf '%s' "$base_url" | sed 's/[&|]/\\&/g')
 sed "s|__SMOODL_BASE_URL__|$escaped_base_url|g" "$source_file" > "$temporary_source"
 
 "$compiler" "$temporary_source" --skip-sign --no-ansi
+python3 "$project_dir/shortcuts/fix_loop_variables.py" "$unsigned_shortcut"
 python3 "$project_dir/shortcuts/validate.py" "$unsigned_shortcut"
 
 if [ "$signer" = hubsign ]; then
-    signed_temporary="$build_dir/SmooDL-hubsign.shortcut"
-    "$compiler" "$temporary_source" \
-        --hubsign \
-        --share=anyone \
-        --output="$signed_temporary" \
-        --no-ansi
-    mv "$signed_temporary" "$signed_shortcut"
-    echo "Built $signed_shortcut with HubSign"
-    exit 0
+    echo "HubSign recompiles without the required loop correction; use Apple signing or --unsigned." >&2
+    exit 64
 fi
 
 if [ "$signer" = none ]; then

@@ -20,13 +20,7 @@ Compile and validate without contacting a signing service:
 shortcuts/build.sh https://smoodl.violetcho.tech --unsigned
 ```
 
-If Apple's signing endpoint is temporarily unavailable, a maintainer may explicitly use Cherri's RoutineHub HubSign fallback:
-
-```sh
-shortcuts/build.sh https://download.example.com --hubsign
-```
-
-HubSign receives the generated workflow plist in order to sign it. Use this fallback only while the Shortcut contains public configuration and no API key, cookie, credential, or other secret. Rebuild with Apple's signer before the final public release when possible.
+If Apple's signing endpoint is temporarily unavailable, keep the unsigned artifact for validation and retry Apple signing later. HubSign recompiles the source and would discard the required mixed-loop correction.
 
 Do not add Cherri's `--derive-uuids` flag here. Version 2.3.0 assigns the same grouping identifier to nested control-flow blocks in this workflow; random UUID generation is required for a valid Shortcut.
 
@@ -39,9 +33,10 @@ shortcuts/build.sh http://127.0.0.1:8000
 ## Release behavior
 
 - Share-sheet input: text, URL, or Safari webpage
-- No input: asks only for the media URL
+- Direct launch: extracts HTTP(S) links from clipboard text (including captions and Markdown); prompts for text only if none are found
+- Share-sheet input takes precedence and does not read the clipboard
 - Multiple links: asks which URL to download
-- Quality: `best_available`
+- Quality: `ios_compatible`
 - Watermark policy: `prefer_clean`
 - Gallery: preview and select multiple items; all are selected initially
 - Compatible images and videos: saved to Photos
@@ -54,8 +49,30 @@ Cancelling the native picker stops the Shortcut; it does not send a cancellation
 
 ## Installation URL
 
-Install from [smoodl.violetcho.tech/install](https://smoodl.violetcho.tech/install). This entry redirects (302, no-store) to [the iCloud release](https://www.icloud.com/shortcuts/f560167cd07b415295e4f190941ed76c). Choose **Add Shortcut**, fill the **SmooDL API Key** setup field, and confirm. The service URL is already set.
+Install from [smoodl.violetcho.tech/install](https://smoodl.violetcho.tech/install). This entry redirects (302, no-store) to [the iCloud release](https://www.icloud.com/shortcuts/e4e2c84d8e4c4d1e85a5a0fbb98da14c). The installed shortcut is named **SmooDL**. Choose **Add Shortcut**, fill the **SmooDL API Key** setup field, and confirm. The service URL is already set.
 
 The production service keeps authentication enabled. `SMOODL_SHORTCUT_API_KEY` is an optional separate credential accepted alongside `SMOODL_API_KEY`, with the same API access; it is not a separate user account or job namespace. Rotate or clear the Shortcut key in the server `.env` and recreate the service to revoke it while leaving the original key valid. Keep at least the main key configured on the public deployment.
 
 For updates, rebuild and import the signed file, choose **Share → Copy iCloud Link**, and replace the redirect target in `deploy/nginx-smoodl.conf`. Verify the published iCloud template still has an empty key field. The explicit introductory Comment action is required with Cherri 2.3.0: it prevents the compiler from omitting `ActionIndex=0`, which would cause Apple to discard the import question.
+
+### Runtime compatibility
+
+The build corrects Cherri 2.3's loop variable names before signing. Apple counts
+all enclosing repeat actions; an item loop inside the polling loop must use
+`Repeat Item 2`. The native macOS Shortcut runtime was used to reproduce and
+verify this fix. Do not distribute a raw compiler output without this step.
+HubSign recompilation is disabled because it would discard the correction.
+
+The Shortcut requests `ios_compatible` to prefer an existing H.264/AAC MP4 for
+Photos. Unsupported links and API errors stop with a message instead of polling
+an empty job ID. Douyin and Xiaohongshu photo posts use native server adapters.
+
+### Input conversion fix (2026-09-19)
+
+HTTP(S) links remain regex-matched text through selection and request creation.
+The native Detect URLs action can convert its results into webpage contents
+when interpolated into text, causing delays and an invalid source URL. Native
+macOS checks verified actual clipboard text, captioned share text, a native URL
+with query parameters, and the manual-entry dialog when no clipboard URL exists.
+The published template was downloaded and checked for an empty API Key field.
+Existing installed Shortcuts must be replaced or reimported to receive updates.

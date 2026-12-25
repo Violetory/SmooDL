@@ -1,5 +1,6 @@
 #include 'actions/documents'
 #include 'actions/photos'
+#include 'actions/sharing'
 #include 'actions/text'
 #include 'actions/web'
 
@@ -29,7 +30,7 @@ action 'downloadurl' jsonTextRequest(
 // this Text action on the recipient's device, never in the shared template.
 // Keep an explicit action before the question: Cherri omits ActionIndex=0,
 // which makes Apple's importer discard the import question.
-comment('SmooDL：分享媒体链接即可下载。下方文本项由导入设置填写 API Key，请勿将填写后的密钥分享给他人。')
+comment('SmooDL 2026-09-19：支持分享、剪贴板和手动输入。下方文本项由导入设置填写 API Key，请勿将填写后的密钥分享给他人。')
 const configuredKey = text(apiKeyQuestion)
 const BASE_URL = "__SMOODL_BASE_URL__"
 const API_KEY = trimWhitespace("{configuredKey}")
@@ -39,10 +40,24 @@ if !API_KEY {
 }
 
 @inputText = "{ShortcutInput}"
-if !@inputText {
-    @inputText = prompt("粘贴要下载的媒体链接", "URL")
+// Share-sheet input always takes precedence. Only a direct launch reads the
+// clipboard, and only detected HTTP(S) links are eligible for automatic use.
+const sharedInputLength = count(@inputText, "Characters")
+if sharedInputLength == 0 {
+    const clipboardText = getClipboard()
+    // Match plain text directly: combining native URL items may fetch their
+    // webpage contents during text conversion in Shortcuts.
+    const usableClipboardURLs = matchText('(?i)https?://[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:[/?#][^[:space:][:Ps:][:Pe:]<>"，。！？、；]*)?', "{clipboardText}")
+    const clipboardLinkCount = count(usableClipboardURLs)
+    if clipboardLinkCount > 0 {
+        @inputText = joinText(usableClipboardURLs, "\n")
+    } else {
+        @inputText = prompt("粘贴或输入要下载的媒体链接")
+    }
 }
-const sharedURLs = getURLs("{@inputText}")
+// Keep URL matches as text. Native URL items can load webpage contents when
+// interpolated into the request body.
+const sharedURLs = matchText('(?i)https?://[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:[/?#][^[:space:][:Ps:][:Pe:]<>"，。！？、；]*)?', "{@inputText}")
 @sourceURL = getFirstItem(sharedURLs)
 const urlCount = count(sharedURLs)
 if urlCount > 1 {
@@ -59,27 +74,38 @@ const createdRaw = jsonRequest(
     "POST",
     {
         "url": "{@sourceURL}",
-        "quality": "best_available",
+        "quality": "ios_compatible",
         "watermark_policy": "prefer_clean",
         "playlist": false
     },
     {"Authorization": "Bearer {API_KEY}"}
 )
 const created = getDictionary(createdRaw)
-@jobID = "{created['id']}"
-@jobStatus = "{created['status']}"
+@jobID = getValue(created, "id")
+const createdValue = getValue(created, "status")
+@jobStatus = "{createdValue}"
 @jobResponse = created
 @selectionSubmitted = false
 
-if !@jobID {
-    const createErrorRaw = getValue(created, "error")
+const createErrorRaw = getValue(created, "error")
+if createErrorRaw {
     const createError = getDictionary(createErrorRaw)
-    const createErrorCode = "{createError['code']}"
+    const createErrorCodeRaw = getValue(createError, "code")
+    const createErrorCode = "{createErrorCodeRaw}"
     if createErrorCode == "UNAUTHORIZED" {
         alert("API Key 无效或已被撤销，请检查快捷指令开头的「文本」项。只填写密钥，不要添加 Bearer 前缀。", "身份验证失败")
         stop()
     }
     alert("服务没有创建任务：{createError['message']}", "SmooDL")
+    stop()
+}
+
+if !@jobID {
+    alert("服务器返回了无效的任务信息，请稍后重试。", "SmooDL")
+    stop()
+}
+if !@jobStatus {
+    alert("服务器没有返回任务状态，请稍后重试。", "SmooDL")
     stop()
 }
 
@@ -96,9 +122,10 @@ repeat attempt for 300 {
 
         for assetRaw in assetsRaw {
             const asset = getDictionary(@assetRaw)
-            @assetID = "{asset['id']}"
-            @thumbnailURL = "{asset['thumbnail_url']}"
-            @assetType = "{asset['type']}"
+            @assetID = getValue(asset, "id")
+            const thumbnailURLValue = getValue(asset, "thumbnail_url")
+            @thumbnailURL = "{thumbnailURLValue}"
+            @assetType = getValue(asset, "type")
 
             if @thumbnailURL {
                 const preview = downloadURL(@thumbnailURL)
@@ -155,12 +182,17 @@ repeat attempt for 300 {
             {"Content-Type": "application/json", "Authorization": "Bearer {API_KEY}"}
         )
         const materialized = getDictionary(materializedRaw)
-        @jobStatus = "{materialized['status']}"
+        const materializedValue = getValue(materialized, "status")
+        @jobStatus = "{materializedValue}"
         @jobResponse = materialized
-        if !@jobStatus {
-            const selectionErrorRaw = getValue(materialized, "error")
+        const selectionErrorRaw = getValue(materialized, "error")
+        if selectionErrorRaw {
             const selectionError = getDictionary(selectionErrorRaw)
             alert("提交选择失败：{selectionError['message']}", "SmooDL")
+            stop()
+        }
+        if !@jobStatus {
+            alert("服务器没有返回任务状态，请稍后重试。", "SmooDL")
             stop()
         }
         @selectionSubmitted = true
@@ -176,9 +208,16 @@ repeat attempt for 300 {
 
         for artifactRaw in artifactsRaw {
             const artifact = getDictionary(@artifactRaw)
-            @downloadURL = "{artifact['download_url']}"
-            @filename = "{artifact['filename']}"
-            @saveTarget = "{artifact['save_target']}"
+            const downloadURLValue = getValue(artifact, "download_url")
+            @downloadURL = "{downloadURLValue}"
+            const filenameValue = getValue(artifact, "filename")
+            @filename = "{filenameValue}"
+            const artifactValue = getValue(artifact, "save_target")
+            @saveTarget = "{artifactValue}"
+            if !@downloadURL {
+                alert("服务器没有返回文件链接。请保留任务编号：{@jobID}", "SmooDL")
+                stop()
+            }
             const downloadedFile = downloadURL(@downloadURL)
             const namedFile = setName(downloadedFile, @filename)
 
@@ -218,11 +257,17 @@ repeat attempt for 300 {
         {"Authorization": "Bearer {API_KEY}"}
     )
     const refreshed = getDictionary(refreshedRaw)
-    @jobStatus = "{refreshed['status']}"
-    if !@jobStatus {
-        const refreshErrorRaw = getValue(refreshed, "error")
+    const refreshedValue = getValue(refreshed, "status")
+    @jobStatus = "{refreshedValue}"
+    const refreshErrorRaw = getValue(refreshed, "error")
+    if refreshErrorRaw {
         const refreshError = getDictionary(refreshErrorRaw)
         alert("查询任务失败：{refreshError['message']}。任务编号：{@jobID}", "SmooDL")
+        stop()
+    }
+
+    if !@jobStatus {
+        alert("服务器没有返回任务状态，请稍后重试。", "SmooDL")
         stop()
     }
 
