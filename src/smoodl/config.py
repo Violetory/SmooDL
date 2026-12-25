@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     api_key: str | None = None
     shortcut_api_key: str | None = None
     job_timeout_seconds: int = 300
+    inspection_timeout_seconds: int = Field(default=30, gt=0)
+    extractor_socket_timeout_seconds: int = Field(default=8, gt=0)
     download_token_ttl_seconds: int = 3600
     event_token_ttl_seconds: int = 3600
     preview_token_ttl_seconds: int = 900

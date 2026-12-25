@@ -65,6 +65,10 @@ class YtDlpExtractor:
             "--skip-download",
             "--no-warnings",
             "--no-playlist",
+            "--socket-timeout",
+            str(self._settings.extractor_socket_timeout_seconds),
+            "--retries", "0",
+            "--extractor-retries", "0",
         ]
         if shutil.which("deno") is not None:
             arguments.extend(("--js-runtimes", "deno"))

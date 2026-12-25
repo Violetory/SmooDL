@@ -34,7 +34,8 @@ class AppContainer:
             [
                 YtDlpExtractor(resolved, runner),
                 GalleryDlExtractor(resolved, runner),
-            ]
+            ],
+            inspection_timeout_seconds=resolved.inspection_timeout_seconds,
         )
         tokens = TokenService(resolved.signing_secret)
         materializer = DefaultMaterializer(resolved, runner, storage)

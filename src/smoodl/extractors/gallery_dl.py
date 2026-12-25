@@ -48,7 +48,11 @@ class GalleryDlExtractor:
     async def inspect(self, url: str) -> MediaPost:
         if shutil.which("gallery-dl") is None:
             raise DependencyMissingError("gallery-dl")
-        arguments = ["--quiet", "--get-urls"]
+        arguments = [
+            "--quiet", "--get-urls",
+            "--http-timeout", str(self._settings.extractor_socket_timeout_seconds),
+            "--retries", "0",
+        ]
         if self._settings.gallery_dl_cookies_file:
             arguments.extend(("--cookies", str(self._settings.gallery_dl_cookies_file)))
         arguments.append(url)

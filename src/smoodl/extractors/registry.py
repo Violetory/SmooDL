@@ -1,3 +1,4 @@
+import asyncio
 from urllib.parse import urlparse
 
 from smoodl.domain import MediaPost
@@ -6,7 +7,13 @@ from smoodl.extractors.base import Extractor, ExtractorRejectedError
 
 
 class ExtractorRegistry:
-    def __init__(self, extractors: list[Extractor] | None = None) -> None:
+    def __init__(
+        self,
+        extractors: list[Extractor] | None = None,
+        *,
+        inspection_timeout_seconds: float = 30,
+    ) -> None:
+        self._inspection_timeout_seconds = inspection_timeout_seconds
         self._extractors = sorted(
             extractors or [],
             key=lambda extractor: extractor.priority,
@@ -24,6 +31,18 @@ class ExtractorRegistry:
         )
 
     async def inspect(self, url: str) -> MediaPost:
+        try:
+            async with asyncio.timeout(self._inspection_timeout_seconds):
+                return await self._inspect(url)
+        except TimeoutError as error:
+            raise SmooDLError(
+                "EXTRACTOR_TIMEOUT",
+                "媒体解析超时，请检查服务器是否能访问该平台；可能需要配置可用的出站代理。",
+                504,
+                True,
+            ) from error
+
+    async def _inspect(self, url: str) -> MediaPost:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise SmooDLError("UNSUPPORTED_URL", "A valid HTTP(S) URL is required", 422)
@@ -37,6 +56,13 @@ class ExtractorRegistry:
             )
 
         last_error: Exception | None = None
+        actionable_error: SmooDLError | None = None
+        error_priority = {
+            "UPSTREAM_UNREACHABLE": 1,
+            "PLATFORM_AUTH_REQUIRED": 2,
+            "PLATFORM_VERIFICATION_REQUIRED": 3,
+            "UPSTREAM_RATE_LIMITED": 4,
+        }
         for extractor in candidates:
             try:
                 normalized = await extractor.normalize_url(url)
@@ -45,7 +71,13 @@ class ExtractorRegistry:
                 last_error = error
             except SmooDLError as error:
                 last_error = error
+                if error_priority.get(error.code, 0) > error_priority.get(
+                    actionable_error.code if actionable_error else "", 0
+                ):
+                    actionable_error = error
 
+        if actionable_error is not None:
+            raise actionable_error
         if isinstance(last_error, SmooDLError):
             raise last_error
         raise SmooDLError(
