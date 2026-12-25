@@ -46,7 +46,7 @@ inside the existing `http` block. This configuration terminates HTTPS on
 port-443 stream router, add this entry to its SNI map:
 
 ```nginx
-smoodl.violetcho.tech 127.0.0.1:8446;
+smoodl.violetcho.com 127.0.0.1:8446;
 ```
 
 Keep the other map entries and default route. Place the matching Origin

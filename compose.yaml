@@ -38,7 +38,7 @@ services:
     profiles: [https]
     restart: unless-stopped
     environment:
-      SMOODL_DOMAIN: ${SMOODL_DOMAIN:-smoodl.violetcho.tech}
+      SMOODL_DOMAIN: ${SMOODL_DOMAIN:-smoodl.violetcho.com}
     ports:
       - "80:80"
       - "443:443"

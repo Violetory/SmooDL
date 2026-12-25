@@ -61,7 +61,7 @@ optional Caddy HTTPS, and integration with the existing Nginx Proxy Manager.
 
 ## Apple Shortcut
 
-The Shortcut is compiled from source, with the production HTTPS endpoint embedded at release time. Install it from [smoodl.violetcho.tech/install](https://smoodl.violetcho.tech/install) and enter your API Key in the import setup field; the server URL is already configured. The shared template contains no credential.
+The Shortcut is compiled from source, with the production HTTPS endpoint embedded at release time. Install it from [smoodl.violetcho.com/install](https://smoodl.violetcho.com/install) and enter your API Key in the import setup field; the server URL is already configured. The shared template contains no credential.
 
 ```bash
 shortcuts/build.sh https://download.example.com
