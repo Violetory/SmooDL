@@ -27,18 +27,11 @@ media = [
 [dependency-groups]
 dev = [
   "mypy>=1.14,<2",
-  "pytest>=8.3,<9",
-  "pytest-asyncio>=0.25,<1",
   "ruff>=0.9,<1",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smoodl"]
-
-[tool.pytest.ini_options]
-addopts = "-q"
-asyncio_mode = "auto"
-testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100

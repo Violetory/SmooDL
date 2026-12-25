@@ -50,12 +50,6 @@ curl -X POST http://127.0.0.1:8000/job/create \
   -d '{"url":"https://youtu.be/VIDEO_ID"}'
 ```
 
-Run tests:
-
-```bash
-uv run pytest
-```
-
 Runtime data is written to `.data/` by default and is ignored by Git.
 
 ## VPS deployment

@@ -147,7 +147,6 @@ SmooDL/
     services/        orchestration, selection, download, tokens
     stores/          job-store interfaces and implementations
     storage/         artifact-storage interfaces and implementations
-  tests/
   pyproject.toml
 ```
 
