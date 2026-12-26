@@ -28,6 +28,7 @@ _USER_AGENT = (
     "AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"
 )
 _HEADERS = {"User-Agent": _USER_AGENT, "Referer": "https://www.douyin.com/"}
+_PLAY_HOST = "aweme.snssdk.com"
 _MAX_METADATA_BYTES = 4 * 1024 * 1024
 
 
@@ -88,6 +89,10 @@ class DouyinExtractor:
         if not source_id:
             raise SmooDLError("DOUYIN_INVALID_LINK", "未找到抖音作品 ID。", 422)
         endpoints = (
+            # Only this source includes the clips of Live Photos. It has no videos
+            # and not every photo post; the share page below has the rest.
+            "https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/"
+            f"?reflow_source=reflow_page&aweme_ids=%5B{source_id}%5D&request_source=200",
             f"https://www.iesdouyin.com/share/note/{source_id}/",
             # Without the web client's version fields, photo posts may be filtered
             # as `images_base` even when the same session can view them normally.
@@ -280,6 +285,16 @@ def _image_url(image: dict[str, Any]) -> str | None:
     return None
 
 
+def _jpeg_url(image: dict[str, Any]) -> str | None:
+    urls = image.get("url_list")
+    for url in urls if isinstance(urls, list) else []:
+        if isinstance(url, str) and "-shrink:" not in url:
+            parsed = urlparse(url)
+            if parsed.scheme == "https" and parsed.path.endswith((".jpeg", ".jpg")):
+                return url
+    return None
+
+
 def _dimension(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
@@ -369,6 +384,7 @@ def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
             strategy=DownloadStrategy.DIRECT,
             filename_hint=f"douyin-{source_id}-{index:02d}.{extension}",
             headers=dict(_HEADERS),
+            tool_metadata={"jpeg_url": _jpeg_url(image)},
         )
         assets.append(
             MediaAsset(
@@ -380,9 +396,29 @@ def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
                 width=width,
                 height=height,
                 variants=[variant],
+                motion=_motion(image.get("video")),
             )
         )
     return assets
+
+
+def _motion(video: Any) -> MediaVariant | None:
+    """Return the clip of a Live Photo, which Douyin attaches to its image."""
+    # "default" is the uploaded file itself where Douyin still has it.
+    urls = _video_urls(video, "1080p", "default")[::-1] if isinstance(video, dict) else []
+    if not urls:
+        return None
+    key = video["play_addr"].get("uri")
+    if len(urls) == 1 and isinstance(key, str) and re.fullmatch(r"\w+", key):
+        # The post links one compressed copy; its key also leads to the uploaded clip.
+        urls.insert(0, f"https://{_PLAY_HOST}/aweme/v1/play/?video_id={key}&ratio=default")
+    return MediaVariant(
+        url=urls[0],
+        container="mp4",
+        mime_type="video/mp4",
+        headers=dict(_HEADERS),
+        tool_metadata={"fallback_urls": urls[1:]},
+    )
 
 
 def _post(

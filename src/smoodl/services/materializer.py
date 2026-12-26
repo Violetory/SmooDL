@@ -1,10 +1,13 @@
+import asyncio
 import json
+import logging
 import mimetypes
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin
+from uuid import uuid4
 
 import httpx
 
@@ -21,10 +24,13 @@ from smoodl.domain import (
 )
 from smoodl.domain.models import new_id
 from smoodl.errors import DependencyMissingError, SmooDLError
+from smoodl.services import live_photo
 from smoodl.services.network import validate_public_url
 from smoodl.services.process import CommandRunner
 from smoodl.storage.base import ArtifactStorage
 from smoodl.storage.local import safe_filename
+
+logger = logging.getLogger(__name__)
 
 # Names a file by what the server sent, not by what its URL suggested.
 _MEDIA_SUFFIXES = {
@@ -165,6 +171,29 @@ class DefaultMaterializer:
             suffix = _MEDIA_SUFFIXES.get(mime_type)
             if suffix and Path(filename).suffix.lower() not in suffix:
                 filename = f"{Path(filename).stem}{suffix[0]}"
+            if job.options.live_photos and asset.motion:
+                try:
+                    package = await self._live_photo(
+                        asset.motion, variant, source, filename, mime_type
+                    )
+                except (SmooDLError, OSError, ValueError) as error:
+                    # The photo itself is fine, so it is delivered without its motion.
+                    logger.warning("Live Photo of %s failed: %s", asset.id, error)
+                else:
+                    artifact = await self._store_artifact(
+                        job=job,
+                        asset=asset,
+                        source=package,
+                        filename=package.name,
+                        mime_type="application/zip",
+                        transformation=Transformation.REMUX,
+                    )
+                    size = {"width": variant.width, "height": variant.height}
+                    if not variant.width:
+                        size = await self._probe(source)
+                    artifact.width, artifact.height = size.get("width"), size.get("height")
+                    artifact.save_target = "live_photo"
+                    return artifact
             artifact = await self._store_artifact(
                 job=job,
                 asset=asset,
@@ -198,6 +227,51 @@ class DefaultMaterializer:
         if mime_type == "application/octet-stream" and variant.mime_type:
             mime_type = variant.mime_type
         return mime_type
+
+    async def _live_photo(
+        self, motion: MediaVariant, still: MediaVariant, photo: Path, filename: str, mime_type: str
+    ) -> Path:
+        """Package a photo and its clip as the Live Photo bundle that iOS imports."""
+        if shutil.which("ffmpeg") is None:
+            raise DependencyMissingError("ffmpeg")
+        bundle = photo.parent / f"{Path(filename).stem}.pvt"
+        bundle.mkdir()
+        image = bundle / filename
+        identifier = await asyncio.to_thread(live_photo.read_identifier, photo)
+        if identifier or mime_type == "image/jpeg":
+            shutil.copyfile(photo, image)
+        else:
+            # Only a JPEG can be given an identifier, so other formats are converted.
+            image = image.with_suffix(".jpg")
+            jpeg_url = still.tool_metadata.get("jpeg_url")
+            if jpeg_url:
+                await self._download_direct(jpeg_url, still.headers, image)
+            else:
+                await self._ffmpeg("-i", photo, "-frames:v", "1", "-q:v", "1", "-qmin", "1", image)
+            identifier = await asyncio.to_thread(live_photo.read_identifier, image)
+        if not identifier:
+            identifier = str(uuid4()).upper()
+            await asyncio.to_thread(live_photo.tag_jpeg, image, identifier)
+
+        clip = photo.parent / "motion"
+        await self._download_variant(motion, clip)
+        movie = image.with_suffix(".mov")
+        # iOS plays HEVC only under this name; other files may call it "hev1".
+        codec = (await self._probe(clip)).get("video_codec")
+        tag = ("-tag:v", "hvc1") if codec == "hevc" else ()
+        await self._ffmpeg(
+            *("-i", clip, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", *tag),
+            *("-map_metadata", "-1", "-f", "mov", movie),
+        )
+        await asyncio.to_thread(live_photo.tag_movie, movie, identifier)
+        return await asyncio.to_thread(live_photo.pack, bundle)
+
+    async def _ffmpeg(self, *arguments: str | Path) -> None:
+        await self._runner.run(
+            "ffmpeg",
+            *("-nostdin", "-v", "error", "-y", *map(str, arguments)),
+            timeout_seconds=self._settings.job_timeout_seconds,
+        )
 
     async def _download_direct(
         self, current_url: str, headers: dict[str, str], destination: Path

@@ -34,6 +34,7 @@ class JobPresenter:
                         width=asset.width,
                         height=asset.height,
                         watermark=asset.watermark,
+                        live_photo=asset.motion is not None,
                     )
                 )
 

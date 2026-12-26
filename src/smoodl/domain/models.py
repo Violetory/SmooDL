@@ -79,6 +79,7 @@ class JobOptions(BaseModel):
     quality: QualityPolicy = QualityPolicy.BEST_AVAILABLE
     watermark_policy: WatermarkPolicy = WatermarkPolicy.PREFER_CLEAN
     playlist: bool = False
+    live_photos: bool = False
 
 
 # Videos are downloaded up to 1080p, counted on the shorter side so that it also
@@ -117,6 +118,8 @@ class MediaAsset(BaseModel):
     height: int | None = None
     watermark: WatermarkState = WatermarkState.UNKNOWN
     variants: list[MediaVariant] = Field(default_factory=list)
+    # The clip that turns this photo into a Live Photo. Any extractor may set it.
+    motion: MediaVariant | None = None
 
 
 class MediaPost(BaseModel):

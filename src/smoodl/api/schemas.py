@@ -22,12 +22,15 @@ class JobCreateRequest(StrictModel):
     quality: QualityPolicy = QualityPolicy.BEST_AVAILABLE
     watermark_policy: WatermarkPolicy = WatermarkPolicy.PREFER_CLEAN
     playlist: bool = False
+    # Clients must be able to unpack an "x.pvt.zip" artifact, so they opt in.
+    live_photos: bool = False
 
     def options(self) -> JobOptions:
         return JobOptions(
             quality=self.quality,
             watermark_policy=self.watermark_policy,
             playlist=self.playlist,
+            live_photos=self.live_photos,
         )
 
 
@@ -62,6 +65,7 @@ class AssetView(BaseModel):
     width: int | None
     height: int | None
     watermark: WatermarkState
+    live_photo: bool
 
 
 class PostView(BaseModel):

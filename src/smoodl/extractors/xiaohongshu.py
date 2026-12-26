@@ -242,6 +242,7 @@ def _photo_post(note: dict[str, Any], source_id: str) -> MediaPost:
             filename_hint=f"xiaohongshu-{source_id}-{index:02d}.jpg",
             tool_metadata={
                 "fallback_urls": [media_url] if original else [],
+                "jpeg_url": f"{original}?imageView2/format/jpeg" if original else None,
             },
         )
         assets.append(
@@ -254,9 +255,37 @@ def _photo_post(note: dict[str, Any], source_id: str) -> MediaPost:
                 width=width,
                 height=height,
                 variants=[variant],
+                motion=_motion(image.get("stream")),
             )
         )
     return _post(note, source_id, MediaKind.IMAGE, assets)
+
+
+def _motion(streams: Any) -> MediaVariant | None:
+    """Return the clip of a Live Photo in a codec that iOS can play."""
+    candidates = []
+    for codec in ("h265", "h264"):
+        renditions = streams.get(codec) if isinstance(streams, dict) else None
+        for item in renditions if isinstance(renditions, list) else []:
+            if not isinstance(item, dict):
+                continue
+            backups = item.get("backupUrls")
+            urls = [item.get("masterUrl"), *(backups if isinstance(backups, list) else [])]
+            usable = [url for value in urls if (url := _https_url(value))]
+            if usable:
+                candidates.append(
+                    MediaVariant(
+                        url=usable[0],
+                        container="mp4",
+                        mime_type="video/mp4",
+                        width=_dimension(item.get("width")),
+                        height=_dimension(item.get("height")),
+                        video_codec=codec,
+                        headers=dict(_HEADERS),
+                        tool_metadata={"fallback_urls": usable[1:]},
+                    )
+                )
+    return max(candidates, key=lambda v: (v.width or 0) * (v.height or 0), default=None)
 
 
 def _video_post(note: dict[str, Any], source_id: str) -> MediaPost:
