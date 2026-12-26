@@ -1,16 +1,24 @@
-"""Douyin photo posts from first-party page data and the web detail endpoint."""
+"""Douyin photo and video posts from first-party page data and the web detail endpoint."""
 
+import asyncio
 import json
 import re
 from html.parser import HTMLParser
 from http.cookiejar import LoadError, MozillaCookieJar
 from typing import Any
-from urllib.parse import parse_qs, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urljoin, urlparse
 
 import httpx
 
 from smoodl.config import Settings
-from smoodl.domain import DownloadStrategy, MediaAsset, MediaKind, MediaPost, MediaVariant
+from smoodl.domain import (
+    MAX_VIDEO_RESOLUTION,
+    DownloadStrategy,
+    MediaAsset,
+    MediaKind,
+    MediaPost,
+    MediaVariant,
+)
 from smoodl.errors import SmooDLError
 from smoodl.extractors.base import host_matches
 from smoodl.services.network import validate_public_url
@@ -24,10 +32,10 @@ _MAX_METADATA_BYTES = 4 * 1024 * 1024
 
 
 class DouyinExtractor:
-    name = "douyin-photo"
+    name = "douyin"
     priority = 200
-    platforms = ("douyin",)
-    domains = ("douyin.com", "iesdouyin.com")
+    platforms: tuple[str, ...] = ("douyin",)
+    domains: tuple[str, ...] = ("douyin.com", "iesdouyin.com")
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -100,13 +108,46 @@ class DouyinExtractor:
                 for data in _page_data(body):
                     if item := _find_post(data, source_id):
                         try:
-                            return _photo_post(item, source_id)
+                            post = _media_post(item, source_id)
                         except SmooDLError as error:
                             if error.code != "DOUYIN_ACCESS_RESTRICTED":
                                 raise
+                            continue
+                        if post.kind == MediaKind.VIDEO:
+                            await self._measure(post.assets[0].variants)
+                        return post
         if last_error and last_error.code == "UPSTREAM_UNREACHABLE":
             raise last_error
         raise _restricted()
+
+    async def _measure(self, variants: list[MediaVariant]) -> None:
+        """Record each rendition's size, which decides between them.
+
+        A quality the post does not have is answered with a smaller video
+        instead of an error, so the requested one cannot be taken at its word.
+        """
+
+        async def measure(client: httpx.AsyncClient, variant: MediaVariant) -> None:
+            url = variant.url
+            try:
+                for _ in range(4):
+                    await validate_public_url(url)
+                    async with client.stream("GET", url, headers={"Range": "bytes=0-0"}) as reply:
+                        if reply.is_redirect:
+                            url = urljoin(url, reply.headers.get("location", ""))
+                            continue
+                        total = reply.headers.get("content-range", "").rpartition("/")[2]
+                        size = int(total) if total.isdigit() else 0
+                        if 0 < size <= self._settings.max_download_bytes:
+                            variant.file_size = size
+                        return
+            except (httpx.HTTPError, SmooDLError):
+                return
+
+        async with httpx.AsyncClient(
+            headers=_HEADERS, timeout=self._settings.extractor_socket_timeout_seconds
+        ) as client:
+            await asyncio.gather(*(measure(client, variant) for variant in variants))
 
     async def _fetch(
         self, client: httpx.AsyncClient, url: str, *, stop_at_post: bool = False
@@ -228,10 +269,14 @@ def _image_url(image: dict[str, Any]) -> str | None:
         if not isinstance(variant, dict):
             continue
         urls = variant.get("url_list", variant.get("urlList", []))
-        if isinstance(urls, list):
-            for url in urls:
-                if isinstance(url, str) and urlparse(url).scheme in {"http", "https"}:
-                    return url
+        usable = [
+            url
+            for url in (urls if isinstance(urls, list) else [])
+            if isinstance(url, str) and urlparse(url).scheme in {"http", "https"}
+        ]
+        if usable:
+            # The first URL is often a reduced copy of the full-size ones after it.
+            return next((url for url in usable if "-shrink:" not in url), usable[0])
     return None
 
 
@@ -239,13 +284,69 @@ def _dimension(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
-def _photo_post(item: dict[str, Any], source_id: str) -> MediaPost:
+def _video_urls(video: dict[str, Any], *ratios: str) -> list[str]:
+    """Return a video in the quality the post links and in the given ones."""
+    play = video.get("play_addr")
+    urls = play.get("url_list") if isinstance(play, dict) else None
+    for url in urls if isinstance(urls, list) else []:
+        if not isinstance(url, str) or urlparse(url).scheme not in {"http", "https"}:
+            continue
+        parsed = urlparse(url)
+        # The share page links the player's watermarked rendition; the same
+        # endpoint also serves the clean one.
+        parsed = parsed._replace(scheme="https", path=parsed.path.replace("/playwm/", "/play/"))
+        query = dict(parse_qsl(parsed.query))
+        if "ratio" not in query:
+            return [parsed.geturl()]
+        return [
+            parsed._replace(query=urlencode({**query, "ratio": ratio})).geturl()
+            for ratio in dict.fromkeys((query["ratio"], *ratios))
+        ]
+    return []
+
+
+def _media_post(item: dict[str, Any], source_id: str) -> MediaPost:
     images = item.get("images")
-    if not isinstance(images, list) or not images:
-        video = item.get("video")
-        if isinstance(video, dict) and video.get("play_addr"):
-            raise SmooDLError("DOUYIN_NOT_PHOTO_POST", "该作品是视频，请使用抖音图文链接。", 422)
-        raise _restricted()
+    if isinstance(images, list) and images:
+        return _post(item, source_id, MediaKind.IMAGE, _photo_assets(images, source_id))
+    video = item.get("video")
+    # A photo post whose images were withheld still carries its background music
+    # as a "video" without a duration. Let the next endpoint supply the images.
+    if (
+        isinstance(video, dict)
+        and not item.get("images_base")
+        and _dimension(video.get("duration"))
+        and (urls := _video_urls(video, f"{MAX_VIDEO_RESOLUTION}p"))
+    ):
+        return _post(item, source_id, MediaKind.VIDEO, [_video_asset(video, urls, source_id)])
+    raise _restricted()
+
+
+def _video_asset(video: dict[str, Any], urls: list[str], source_id: str) -> MediaAsset:
+    cover = video.get("cover")
+    return MediaAsset(
+        index=1,
+        kind=MediaKind.VIDEO,
+        title="视频",
+        thumbnail_url=_image_url(cover) if isinstance(cover, dict) else None,
+        thumbnail_headers=dict(_HEADERS),
+        width=_dimension(video.get("width")),
+        height=_dimension(video.get("height")),
+        variants=[
+            MediaVariant(
+                url=url,
+                container="mp4",
+                mime_type="video/mp4",
+                strategy=DownloadStrategy.DIRECT,
+                filename_hint=f"douyin-{source_id}.mp4",
+                headers=dict(_HEADERS),
+            )
+            for url in urls
+        ],
+    )
+
+
+def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
     assets = []
     for index, image in enumerate(images, start=1):
         url = _image_url(image) if isinstance(image, dict) else None
@@ -253,7 +354,10 @@ def _photo_post(item: dict[str, Any], source_id: str) -> MediaPost:
             raise SmooDLError(
                 "DOUYIN_INCOMPLETE_POST", "抖音返回的图片数据不完整，请稍后重试。", 502, True
             )
-        width, height = _dimension(image.get("width")), _dimension(image.get("height"))
+        # The post states the size of the reduced copy, not of the full-size image.
+        reduced = "-shrink:" in url
+        width = _dimension(image.get("width")) if reduced else None
+        height = _dimension(image.get("height")) if reduced else None
         match = re.search(r"\.(jpe?g|png|webp|avif)(?:$|[:~])", urlparse(url).path, re.I)
         extension = match.group(1).lower() if match else "jpg"
         variant = MediaVariant(
@@ -278,11 +382,17 @@ def _photo_post(item: dict[str, Any], source_id: str) -> MediaPost:
                 variants=[variant],
             )
         )
+    return assets
+
+
+def _post(
+    item: dict[str, Any], source_id: str, kind: MediaKind, assets: list[MediaAsset]
+) -> MediaPost:
     author = item.get("author")
     return MediaPost(
         platform="douyin",
         source_id=source_id,
-        kind=MediaKind.IMAGE,
+        kind=kind,
         title=item.get("desc") if isinstance(item.get("desc"), str) else None,
         author=(
             author["nickname"]

@@ -26,7 +26,6 @@ class YtDlpExtractor:
         "tiktok",
         "instagram",
         "x",
-        "xiaohongshu",
     )
     domains: tuple[str, ...] = (
         "youtube.com",
@@ -35,8 +34,6 @@ class YtDlpExtractor:
         "instagram.com",
         "x.com",
         "twitter.com",
-        "xiaohongshu.com",
-        "xhslink.cn",
     )
 
     def __init__(self, settings: Settings, runner: CommandRunner) -> None:
@@ -153,8 +150,6 @@ def _platform_from_url(url: str) -> str:
         return "tiktok"
     if host_matches(url, ("instagram.com",)):
         return "instagram"
-    if host_matches(url, ("xiaohongshu.com", "xhslink.cn")):
-        return "xiaohongshu"
     return "x"
 
 

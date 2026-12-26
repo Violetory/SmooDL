@@ -37,7 +37,7 @@ class Settings(BaseSettings):
         host = (urlparse(url).hostname or "").lower().rstrip(".")
         sites = {
             "instagram": ("instagram.com",),
-            "xiaohongshu": ("xiaohongshu.com", "xhslink.cn", "xhslink.com"),
+            "xiaohongshu": ("xiaohongshu.com", "rednote.com", "xhslink.cn", "xhslink.com"),
             "tiktok": ("tiktok.com",),
             "x": ("x.com", "twitter.com"),
             "youtube": ("youtube.com", "youtu.be"),
