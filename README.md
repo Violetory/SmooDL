@@ -107,7 +107,8 @@ Live Photos are a shared capability: an extractor that finds a photo's clip sets
 `"live_photos": true` in `POST /job/create` and receives a `.pvt.zip` artifact whose
 `save_target` is `live_photo`. Without that flag, or when the clip cannot be
 downloaded, it receives the still photo. gallery-dl reports no such
-clips for the other platforms.
+clips for the other platforms. The Shortcut asks for still photos: Apple's **Save to
+Photo Album** action takes only pictures and videos, and stops on a `.pvt` package.
 
 Photos, including Live Photos, are downloaded in the largest size a platform offers.
 Videos stop at 1080p, counted on the shorter side (`MAX_VIDEO_RESOLUTION`). A platform

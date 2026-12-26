@@ -37,7 +37,7 @@ shortcuts/build.sh http://127.0.0.1:8000
 - Share-sheet input takes precedence and does not read the clipboard
 - Multiple links: asks which URL to download
 - Quality: `ios_compatible`
-- Live Photos: `true`; the server must support this field, so deploy it first
+- Live Photos: `false`, so they are saved as still photos. Save to Photo Album takes only pictures and videos; given a `.pvt` package it stopped with `WebKitErrorDomain 102` on iOS 17.5. The action in macOS 15.7 has the same two cases, and Apple's [Shortcuts release notes](https://support.apple.com/en-us/149045) up to 27.3 list no change to it
 - Watermark policy: `prefer_clean`
 - Single photo or video: saved without asking
 - Several: preview and select; all are selected initially
