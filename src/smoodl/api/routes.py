@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+import httpx
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
@@ -195,11 +196,21 @@ async def download_preview(request: Request, token: str = Query(min_length=1)) -
     )
     if asset is None or not asset.thumbnail_url:
         raise NotFoundError("Preview")
-    stream = await open_public_stream(
-        asset.thumbnail_url,
-        headers=asset.thumbnail_headers,
-        timeout_seconds=container.settings.http_timeout_seconds,
-    )
+    urls = [asset.thumbnail_url, *asset.thumbnail_mirrors]
+    for position, url in enumerate(urls, start=1):
+        try:
+            stream = await open_public_stream(
+                url,
+                headers=asset.thumbnail_headers,
+                timeout_seconds=container.settings.http_timeout_seconds,
+                has_mirror=position < len(urls),
+            )
+            break
+        except httpx.HTTPError as error:
+            if position == len(urls):
+                raise SmooDLError(
+                    "PREVIEW_UNAVAILABLE", "预览图暂时无法加载。", 502, True
+                ) from error
     media_type = stream.response.headers.get("content-type", "application/octet-stream").split(
         ";", 1
     )[0]

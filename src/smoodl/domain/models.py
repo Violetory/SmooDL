@@ -114,6 +114,8 @@ class MediaAsset(BaseModel):
     title: str | None = None
     thumbnail_url: str | None = None
     thumbnail_headers: dict[str, str] = Field(default_factory=dict)
+    # Other hosts of the same preview, for when the first one does not answer.
+    thumbnail_mirrors: list[str] = Field(default_factory=list)
     width: int | None = None
     height: int | None = None
     watermark: WatermarkState = WatermarkState.UNKNOWN

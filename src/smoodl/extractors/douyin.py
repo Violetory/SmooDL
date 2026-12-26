@@ -269,7 +269,8 @@ def _find_post(data: Any, source_id: str) -> dict[str, Any] | None:
     return candidate
 
 
-def _image_url(image: dict[str, Any]) -> str | None:
+def _image_urls(image: dict[str, Any]) -> list[str]:
+    """Return the addresses of an image, which Douyin keeps on several hosts."""
     for variant in (image, image.get("display_image"), image.get("origin_image")):
         if not isinstance(variant, dict):
             continue
@@ -281,8 +282,9 @@ def _image_url(image: dict[str, Any]) -> str | None:
         ]
         if usable:
             # The first URL is often a reduced copy of the full-size ones after it.
-            return next((url for url in usable if "-shrink:" not in url), usable[0])
-    return None
+            full_size = [url for url in usable if "-shrink:" not in url]
+            return list(dict.fromkeys(full_size or usable))
+    return []
 
 
 def _jpeg_url(image: dict[str, Any]) -> str | None:
@@ -339,12 +341,14 @@ def _media_post(item: dict[str, Any], source_id: str) -> MediaPost:
 
 def _video_asset(video: dict[str, Any], urls: list[str], source_id: str) -> MediaAsset:
     cover = video.get("cover")
+    covers = _image_urls(cover) if isinstance(cover, dict) else []
     return MediaAsset(
         index=1,
         kind=MediaKind.VIDEO,
         title="视频",
-        thumbnail_url=_image_url(cover) if isinstance(cover, dict) else None,
+        thumbnail_url=covers[0] if covers else None,
         thumbnail_headers=dict(_HEADERS),
+        thumbnail_mirrors=covers[1:],
         width=_dimension(video.get("width")),
         height=_dimension(video.get("height")),
         variants=[
@@ -364,11 +368,12 @@ def _video_asset(video: dict[str, Any], urls: list[str], source_id: str) -> Medi
 def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
     assets = []
     for index, image in enumerate(images, start=1):
-        url = _image_url(image) if isinstance(image, dict) else None
-        if not url:
+        urls = _image_urls(image) if isinstance(image, dict) else []
+        if not urls:
             raise SmooDLError(
                 "DOUYIN_INCOMPLETE_POST", "抖音返回的图片数据不完整，请稍后重试。", 502, True
             )
+        url, *mirrors = urls
         # The post states the size of the reduced copy, not of the full-size image.
         reduced = "-shrink:" in url
         width = _dimension(image.get("width")) if reduced else None
@@ -384,7 +389,7 @@ def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
             strategy=DownloadStrategy.DIRECT,
             filename_hint=f"douyin-{source_id}-{index:02d}.{extension}",
             headers=dict(_HEADERS),
-            tool_metadata={"jpeg_url": _jpeg_url(image)},
+            tool_metadata={"jpeg_url": _jpeg_url(image), "mirror_urls": mirrors},
         )
         assets.append(
             MediaAsset(
@@ -393,6 +398,7 @@ def _photo_assets(images: list[Any], source_id: str) -> list[MediaAsset]:
                 title=f"图片 {index}",
                 thumbnail_url=url,
                 thumbnail_headers=dict(_HEADERS),
+                thumbnail_mirrors=mirrors,
                 width=width,
                 height=height,
                 variants=[variant],

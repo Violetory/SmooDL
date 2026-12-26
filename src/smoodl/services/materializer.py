@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from uuid import uuid4
 
 import httpx
@@ -25,7 +25,7 @@ from smoodl.domain import (
 from smoodl.domain.models import new_id
 from smoodl.errors import DependencyMissingError, SmooDLError
 from smoodl.services import live_photo
-from smoodl.services.network import validate_public_url
+from smoodl.services.network import download_timeout, validate_public_url
 from smoodl.services.process import CommandRunner
 from smoodl.storage.base import ArtifactStorage
 from smoodl.storage.local import safe_filename
@@ -211,17 +211,29 @@ class DefaultMaterializer:
 
     async def _download_variant(self, variant: MediaVariant, destination: Path) -> str:
         # An original can be missing, too large, or of another file type than
-        # expected. Its alternatives are tried in the order they are listed.
-        urls = [variant.url, *variant.tool_metadata.get("fallback_urls", [])]
+        # expected. Its alternatives are tried in the order they are listed. They can
+        # be smaller, so a host that does not answer only leads to its mirrors.
+        mirrors = variant.tool_metadata.get("mirror_urls", [])
+        urls = [variant.url, *mirrors, *variant.tool_metadata.get("fallback_urls", [])]
         for position, url in enumerate(urls, start=1):
+            has_mirror = position <= len(mirrors)
             try:
-                mime_type = await self._download_direct(url, variant.headers, destination)
+                mime_type = await self._download_direct(
+                    url, variant.headers, destination, has_mirror=has_mirror
+                )
                 break
             except SmooDLError as error:
                 if error.code != "FILE_TOO_LARGE" or position == len(urls):
                     raise
             except httpx.HTTPError as error:
-                if isinstance(error, httpx.HTTPStatusError) and position < len(urls):
+                if has_mirror or (
+                    isinstance(error, httpx.HTTPStatusError) and position < len(urls)
+                ):
+                    logger.warning(
+                        "%s failed (%s), trying the next address",
+                        urlparse(url).hostname,
+                        type(error).__name__,
+                    )
                     continue
                 raise SmooDLError(
                     "DOWNLOAD_FAILED", "媒体文件下载失败，请重新解析后再试。", 502, True
@@ -278,9 +290,15 @@ class DefaultMaterializer:
             )
 
     async def _download_direct(
-        self, current_url: str, headers: dict[str, str], destination: Path
+        self,
+        current_url: str,
+        headers: dict[str, str],
+        destination: Path,
+        *,
+        has_mirror: bool = False,
     ) -> str:
-        async with httpx.AsyncClient(timeout=self._settings.http_timeout_seconds) as client:
+        timeout = download_timeout(self._settings.http_timeout_seconds, has_mirror=has_mirror)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             for _ in range(6):
                 await validate_public_url(current_url)
                 async with client.stream(

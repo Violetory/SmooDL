@@ -39,6 +39,11 @@ async def validate_public_url(url: str) -> None:
             )
 
 
+def download_timeout(seconds: int, *, has_mirror: bool) -> httpx.Timeout:
+    """Give up early on a host that does not answer when another one has the same file."""
+    return httpx.Timeout(seconds, connect=min(seconds, 8) if has_mirror else seconds)
+
+
 @dataclass(slots=True)
 class PublicStream:
     client: httpx.AsyncClient
@@ -58,8 +63,9 @@ async def open_public_stream(
     *,
     headers: dict[str, str] | None = None,
     timeout_seconds: int = 60,
+    has_mirror: bool = False,
 ) -> PublicStream:
-    client = httpx.AsyncClient(timeout=timeout_seconds)
+    client = httpx.AsyncClient(timeout=download_timeout(timeout_seconds, has_mirror=has_mirror))
     current_url = url
     try:
         for _ in range(6):
