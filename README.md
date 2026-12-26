@@ -122,9 +122,10 @@ A post with a single photo or video downloads at once. A post with more than one
 waits in `awaiting_selection` until `/job/materialize` names the chosen ones. Up to ten
 of them are then downloaded at the same time, two for videos that need `yt-dlp`.
 
-A finished job with several files also has a `bundle_url`: one ZIP with all of them, in
-order, so a client needs a single download. It is offered when every file can be saved
-to Photos and they total at most 200 MB. Each file keeps its own `download_url`.
+A finished job also has a `bundle_url`: one ZIP with all of its files, in order, so a
+client needs a single download. It answers 404 for a job with one file, when a file cannot
+be saved to Photos, or when they total more than 200 MB; a client then uses the
+`download_url` that each file keeps.
 
 `/job/create`, `/job/get` and `/job/materialize` answer as soon as the job has a result
 or needs a selection, and after `SMOODL_JOB_WAIT_SECONDS` (25) at the latest. A client

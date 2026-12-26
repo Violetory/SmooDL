@@ -67,7 +67,7 @@ Inspection downloads metadata and preview candidates only. A post with more than
 3. Use the answer, which the server holds back for up to 25 seconds until there is a result or a question. Poll up to 300 times, with one-second waits, for jobs that take longer.
 4. For a post with more than one photo or video, download signed previews and show a multi-select picker with every item selected initially, then submit the chosen asset IDs.
 5. For a single photo or video, continue without a selection prompt.
-6. Download several artifacts as one ZIP when the job offers a `bundle_url`, and one by one otherwise. Save Photos-compatible artifacts to the photo library. Preserve higher-quality incompatible containers by saving them under `iCloud Drive/Shortcuts/SmooDL/<job ID>/`.
+6. Download several artifacts as one ZIP from the job's `bundle_url`, and one by one when it has none. Save Photos-compatible artifacts to the photo library. Preserve higher-quality incompatible containers by saving them under `iCloud Drive/Shortcuts/SmooDL/<job ID>/`.
 7. Show one completion notification or a stable server error message.
 
 ## 6. Public API

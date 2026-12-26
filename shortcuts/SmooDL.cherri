@@ -128,7 +128,8 @@ repeat attempt for 300 {
             @thumbnailURL = "{thumbnailURLValue}"
             @assetType = getValue(asset, "type")
 
-            if @thumbnailURL {
+            // Newer iOS versions count empty text as a value, so look for an address.
+            if @thumbnailURL beginsWith "http" {
                 const preview = downloadURL(@thumbnailURL)
                 const namedPreview = setName(preview, "smoodl-{@assetID}")
                 @previewItems += namedPreview
@@ -211,10 +212,10 @@ repeat attempt for 300 {
         // Without one, or if it does not unpack completely, fetch them one by one.
         // Extract Archive stops the shortcut on anything but an archive, such as
         // an error reply, so check the file type first.
+        const artifactCount = count(artifactsRaw)
         const bundleURLValue = getValue(@jobResponse, "bundle_url")
         @bundleURL = "{bundleURLValue}"
-        if @bundleURL {
-            const artifactCount = count(artifactsRaw)
+        if artifactCount > 1 && @bundleURL beginsWith "http" {
             const bundle = downloadURL(@bundleURL)
             const bundleExtension = getFileDetail(bundle, "File Extension")
             @bundleType = "{bundleExtension}"

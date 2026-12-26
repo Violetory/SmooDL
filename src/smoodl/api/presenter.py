@@ -2,8 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from smoodl.api.schemas import ArtifactView, AssetView, ErrorView, JobView, PostView
 from smoodl.config import Settings
-from smoodl.domain import Job, Transformation
-from smoodl.services.bundle import can_bundle
+from smoodl.domain import Job, JobStatus, Transformation
 from smoodl.services.tokens import TokenService
 
 
@@ -69,8 +68,11 @@ class JobPresenter:
                 )
             )
 
+        # Every finished job gets the address, because the Shortcut requests it even
+        # when it is null: newer iOS versions count empty text as a value. A job
+        # without a ZIP answers 404, and the Shortcut then fetches file by file.
         bundle_url = None
-        if can_bundle(job):
+        if job.status == JobStatus.COMPLETED:
             token = self._tokens.issue(
                 scope="bundle",
                 subject=job.id,
