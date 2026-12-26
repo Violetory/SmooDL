@@ -1,6 +1,6 @@
 # SmooDL Shortcut
 
-`SmooDL` receives a URL from the Apple share sheet and calls the SmooDL service. Video jobs download automatically. Image and mixed-media posts show a multi-select preview before downloading.
+`SmooDL` receives a URL from the Apple share sheet and calls the SmooDL service. A single photo or video downloads automatically. Posts with more than one show a multi-select preview before downloading.
 
 The HTTPS service URL is embedded at release build time. Importing the Shortcut shows one setup field for the API Key; enter only the key, without a `Bearer` prefix. The shared template contains no credential. Subsequent runs reuse the entered key.
 
@@ -39,11 +39,12 @@ shortcuts/build.sh http://127.0.0.1:8000
 - Quality: `ios_compatible`
 - Live Photos: `true`; the server must support this field, so deploy it first
 - Watermark policy: `prefer_clean`
-- Gallery: preview and select multiple items; all are selected initially
+- Single photo or video: saved without asking
+- Several: preview and select; all are selected initially
 - Compatible images and videos: saved to Photos
 - Other original-quality containers: saved under `iCloud Drive/Shortcuts/SmooDL/<job ID>/`, without overwriting existing files
 - Server errors: displays the API error; a missing API key gets a dedicated explanation
-- Polling: up to 300 refreshes, with one-second waits; requests and selection time are additional
+- Polling: up to 300 refreshes, with one-second waits; each request waits up to 25 seconds on the server, so most jobs need none
 - Completion reads the latest materialization result, including immediately completed jobs
 
 Cancelling the native picker stops the Shortcut; it does not send a cancellation request to the server. Network errors and denied Photos/Files permissions may stop execution with Apple's own error dialog. The macOS import form and public authentication endpoints have been verified. A complete media download and save on iPhone has not yet been verified.

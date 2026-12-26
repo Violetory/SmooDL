@@ -2,7 +2,7 @@
 
 ## 1. Product definition
 
-SmooDL is an API-first media inspection and download service. Its first client is an Apple Shortcut that submits a shared URL. Image posts return previewable assets for multi-selection; video posts are downloaded automatically. Future Web and CLI clients use the same API and domain model.
+SmooDL is an API-first media inspection and download service. Its first client is an Apple Shortcut that submits a shared URL. Posts with several photos or videos return previewable assets for multi-selection; a single photo or video is downloaded automatically. Future Web and CLI clients use the same API and domain model.
 
 The distributed Shortcut embeds its production HTTPS origin and asks for an API Key during import. The shared template contains no credential; the recipient’s configured copy uses that key for authenticated job commands.
 
@@ -58,15 +58,15 @@ queued -> inspecting
 
 Terminal alternatives are `failed`, `cancelled`, and `expired`.
 
-Inspection downloads metadata and preview candidates only. An image or mixed post waits for selected asset IDs. An all-video post materializes automatically. Materialization downloads selected representations, merges separate video/audio streams with stream copy when required, verifies the result, stores artifacts, and creates signed download URLs.
+Inspection downloads metadata and preview candidates only. A post with more than one photo or video waits for selected asset IDs. A single one materializes automatically. Materialization downloads selected representations, several at a time, merges separate video/audio streams with stream copy when required, verifies the result, stores artifacts, and creates signed download URLs.
 
 ### Shortcut workflow
 
 1. Receive text, a URL, or a Safari webpage from the share sheet; when invoked directly, ask only for the media URL.
 2. Extract shared URLs, ask which to use when there are several, and create a `best_available` / `prefer_clean` job.
-3. Poll up to 300 times with one-second waits; requests and user selection take additional time.
-4. For an image or mixed post, download signed previews and show a multi-select picker with every item selected initially, then submit the chosen asset IDs.
-5. For an all-video post, continue without a selection prompt.
+3. Use the answer, which the server holds back for up to 25 seconds until there is a result or a question. Poll up to 300 times, with one-second waits, for jobs that take longer.
+4. For a post with more than one photo or video, download signed previews and show a multi-select picker with every item selected initially, then submit the chosen asset IDs.
+5. For a single photo or video, continue without a selection prompt.
 6. Save Photos-compatible artifacts to the photo library. Preserve higher-quality incompatible containers by saving them under `iCloud Drive/Shortcuts/SmooDL/<job ID>/`.
 7. Show one completion notification or a stable server error message.
 
@@ -93,7 +93,7 @@ GET  /system/health
 GET  /system/version
 ```
 
-`POST /job/create` accepts a URL, quality policy, watermark policy, playlist flag, and Live Photos flag. It returns a job ID immediately. `POST /job/get` is the polling endpoint used by Shortcuts. `POST /job/materialize` accepts a job ID and selected asset IDs. `POST /file/authorize` creates a short-lived download link.
+`POST /job/create` accepts a URL, quality policy, watermark policy, playlist flag, and Live Photos flag. It returns the job once it has a result or needs a selection, within 25 seconds. `POST /job/get` is the polling endpoint used by Shortcuts for longer jobs. `POST /job/materialize` accepts a job ID and selected asset IDs. `POST /file/authorize` creates a short-lived download link.
 
 The API uses stable machine-readable error codes including `UNSUPPORTED_URL`, `UNSUPPORTED_PLATFORM`, `AUTHENTICATION_REQUIRED`, `CONTENT_PRIVATE`, `REGION_RESTRICTED`, `CLEAN_VARIANT_UNAVAILABLE`, `DEPENDENCY_MISSING`, `EXTRACTOR_FAILED`, `FILE_TOO_LARGE`, `RATE_LIMITED`, and `INTERNAL_ERROR`.
 

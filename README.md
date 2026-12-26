@@ -117,6 +117,15 @@ may offer less: Instagram's H.264 versions, the ones iOS Photos can import, are 
 `yt-dlp` reads only the videos of a post, so `gallery-dl` goes first wherever a
 post can also contain photos.
 
+A post with a single photo or video downloads at once. A post with more than one
+waits in `awaiting_selection` until `/job/materialize` names the chosen ones, and up to
+three of them are then downloaded at the same time.
+
+`/job/create`, `/job/get` and `/job/materialize` answer as soon as the job has a result
+or needs a selection, and after `SMOODL_JOB_WAIT_SECONDS` (25) at the latest. A client
+polls `/job/get` only when the job is still running by then. `/job/get` also reports
+every failure that happens after a job was accepted.
+
 ### Xiaohongshu notes
 
 The `xiaohongshu` adapter accepts `xhslink.com`, `xhslink.cn`, `xiaohongshu.com`
@@ -139,8 +148,7 @@ as `PLATFORM_AUTH_REQUIRED` and a not-found page as `POST_UNAVAILABLE`.
 The `douyin` adapter accepts `v.douyin.com` share links and Douyin `/note/`,
 `/video/`, `/share/note/`, `/share/slides/` and `modal_id` links. It reads
 first-party page metadata or the web detail endpoint. Photo posts preserve image
-order and use the existing `awaiting_selection` → `/job/materialize` flow. Videos
-download automatically in Douyin's 1080p rendition, or the largest one below it.
+order. Videos download in Douyin's 1080p rendition, or the largest one below it.
 Watermark status remains unknown.
 
 Douyin may return an empty response or require verification, including for
