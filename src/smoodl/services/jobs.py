@@ -45,6 +45,12 @@ class JobService:
             raise NotFoundError("Job")
         return job
 
+    async def wait(self, job_id: str, timeout_seconds: float) -> Job:
+        """Return the job when it has a result or a question, or after the timeout."""
+        if task := self._tasks.get(job_id):
+            await asyncio.wait({task}, timeout=timeout_seconds)
+        return await self.get(job_id)
+
     async def materialize(self, job_id: str, asset_ids: list[str]) -> Job:
         job = await self.get(job_id)
         if job.status != JobStatus.AWAITING_SELECTION or job.post is None:

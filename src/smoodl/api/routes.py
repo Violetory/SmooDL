@@ -22,6 +22,7 @@ from smoodl.api.schemas import (
     VersionResponse,
 )
 from smoodl.container import AppContainer
+from smoodl.domain import Job, JobStatus
 from smoodl.errors import NotFoundError, SmooDLError
 from smoodl.services.network import open_public_stream
 from smoodl.services.tokens import InvalidTokenError
@@ -33,24 +34,34 @@ def _container(request: Request) -> AppContainer:
     return cast(AppContainer, request.app.state.container)
 
 
+async def _present_accepted(container: AppContainer, job: Job) -> JobView:
+    """Answer with the outcome if it comes soon, which saves the client a round trip.
+
+    The request itself was accepted, so a later failure is left to /job/get.
+    """
+    latest = await container.jobs.wait(job.id, container.settings.job_wait_seconds)
+    return container.presenter.present(job if latest.status == JobStatus.FAILED else latest)
+
+
 @router.post("/job/create", response_model=JobView, status_code=202)
 async def create_job(payload: JobCreateRequest, request: Request) -> JobView:
     container = _container(request)
     job = await container.jobs.create(str(payload.url), payload.options())
-    return container.presenter.present(job)
+    return await _present_accepted(container, job)
 
 
 @router.post("/job/get", response_model=JobView)
 async def get_job(payload: JobGetRequest, request: Request) -> JobView:
     container = _container(request)
-    return container.presenter.present(await container.jobs.get(payload.job_id))
+    job = await container.jobs.wait(payload.job_id, container.settings.job_wait_seconds)
+    return container.presenter.present(job)
 
 
 @router.post("/job/materialize", response_model=JobView, status_code=202)
 async def materialize_job(payload: JobMaterializeRequest, request: Request) -> JobView:
     container = _container(request)
     job = await container.jobs.materialize(payload.job_id, payload.asset_ids)
-    return container.presenter.present(job)
+    return await _present_accepted(container, job)
 
 
 @router.post("/job/cancel", response_model=JobView)

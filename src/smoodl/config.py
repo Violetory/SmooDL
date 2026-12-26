@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     api_key: str | None = None
     shortcut_api_key: str | None = None
     job_timeout_seconds: int = 300
+    # How long a job request may stay open for news. Proxies and phones give up
+    # on a silent request after about a minute.
+    job_wait_seconds: int = Field(default=25, ge=0, le=50)
     inspection_timeout_seconds: int = Field(default=30, gt=0)
     extractor_socket_timeout_seconds: int = Field(default=8, gt=0)
     download_token_ttl_seconds: int = 3600
