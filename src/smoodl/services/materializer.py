@@ -224,8 +224,9 @@ class DefaultMaterializer:
                 raise SmooDLError(
                     "DOWNLOAD_FAILED", "媒体文件下载失败，请重新解析后再试。", 502, True
                 ) from error
-        if mime_type == "application/octet-stream" and variant.mime_type:
-            mime_type = variant.mime_type
+        if mime_type == "application/octet-stream":
+            # Some CDN regions do not name the type of an original.
+            mime_type = _image_type(destination) or variant.mime_type or mime_type
         return mime_type
 
     async def _live_photo(
@@ -378,6 +379,20 @@ class DefaultMaterializer:
             elif stream.get("codec_type") == "audio":
                 metadata["audio_codec"] = stream.get("codec_name")
         return metadata
+
+
+def _image_type(path: Path) -> str | None:
+    with path.open("rb") as handle:
+        head = handle.read(12)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:] == b"WEBP":
+        return "image/webp"
+    if head[4:] in {b"ftypheic", b"ftypheix", b"ftypmif1"}:
+        return "image/heic"
+    return None
 
 
 def _save_target(mime_type: str, metadata: dict[str, Any]) -> str:
