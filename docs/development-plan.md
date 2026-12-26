@@ -6,7 +6,7 @@ SmooDL is an API-first media inspection and download service. Its first client i
 
 The distributed Shortcut embeds its production HTTPS origin and asks for an API Key during import. The shared template contains no credential; the recipient’s configured copy uses that key for authenticated job commands.
 
-SmooDL promises the highest-quality representation currently exposed to the authorized user by a platform. It prefers an existing watermark-free representation and does not re-encode media by default. It does not promise to recover an upload master that a platform does not expose, remove watermarks from pixels, or bypass private, paid, DRM-protected, or otherwise inaccessible content.
+SmooDL promises the highest-quality photos, and videos up to 1080p, currently exposed to the authorized user by a platform. It prefers an existing watermark-free representation and does not re-encode media by default. It does not promise to recover an upload master that a platform does not expose, remove watermarks from pixels, or bypass private, paid, DRM-protected, or otherwise inaccessible content.
 
 ## 2. Design decisions
 
@@ -22,7 +22,7 @@ SmooDL promises the highest-quality representation currently exposed to the auth
 
 ## 3. Supported platforms
 
-The initial adapter set targets YouTube, TikTok, Instagram, X, Pinterest, and the video-oriented Xiaohongshu URLs already supported by `yt-dlp`. YouTube and general video posts use `yt-dlp`; image-oriented posts use `gallery-dl`. Dedicated Douyin, full Xiaohongshu image-note coverage, and Threads adapters are subsequent work because they require more platform-specific maintenance.
+The adapter set covers YouTube, TikTok, Instagram, X, Pinterest, Douyin, and Xiaohongshu. YouTube and general video posts use `yt-dlp`; posts that can contain photos use `gallery-dl`. Douyin and Xiaohongshu have native adapters for photo and video posts. A Threads adapter is subsequent work.
 
 Support means best-effort extraction of public or user-authorized media. Platform changes can temporarily break an adapter, so each platform has independent health reporting and contract tests.
 
@@ -93,7 +93,7 @@ GET  /system/health
 GET  /system/version
 ```
 
-`POST /job/create` accepts a URL, quality policy, watermark policy, and playlist flag. It returns a job ID immediately. `POST /job/get` is the polling endpoint used by Shortcuts. `POST /job/materialize` accepts a job ID and selected asset IDs. `POST /file/authorize` creates a short-lived download link.
+`POST /job/create` accepts a URL, quality policy, watermark policy, playlist flag, and Live Photos flag. It returns a job ID immediately. `POST /job/get` is the polling endpoint used by Shortcuts. `POST /job/materialize` accepts a job ID and selected asset IDs. `POST /file/authorize` creates a short-lived download link.
 
 The API uses stable machine-readable error codes including `UNSUPPORTED_URL`, `UNSUPPORTED_PLATFORM`, `AUTHENTICATION_REQUIRED`, `CONTENT_PRIVATE`, `REGION_RESTRICTED`, `CLEAN_VARIANT_UNAVAILABLE`, `DEPENDENCY_MISSING`, `EXTRACTOR_FAILED`, `FILE_TOO_LARGE`, `RATE_LIMITED`, and `INTERNAL_ERROR`.
 
@@ -117,7 +117,7 @@ Platform extraction does not choose final quality. A selector applies policies s
 
 Images are copied byte-for-byte from the selected source. The server validates file signatures, content type, size, dimensions when available, and SHA-256. Image libraries must not re-save originals.
 
-Video selection prefers the best available video and audio streams. FFmpeg may merge or remux with stream copy, but SmooDL does not use video re-encoding by default. The highest-quality YouTube result may be AV1/VP9 plus Opus in MKV or WebM and should then be saved to Files. An `ios_compatible` policy can prefer an existing H.264/AAC MP4 representation without transcoding, potentially at lower quality.
+Video selection prefers the best available video and audio streams up to 1080p, counted on the shorter side. FFmpeg may merge or remux with stream copy, but SmooDL does not use video re-encoding by default. The highest-quality YouTube result may be AV1/VP9 plus Opus in MKV or WebM and should then be saved to Files. An `ios_compatible` policy can prefer an existing H.264/AAC MP4 representation without transcoding, potentially at lower quality.
 
 Current YouTube extraction requires `yt-dlp`, `yt-dlp-ejs`, Deno, FFmpeg, and ffprobe. Public content is attempted without cookies. Optional per-user cookies and PO-token provider support belong behind encrypted credential and provider interfaces.
 
