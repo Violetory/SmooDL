@@ -3,7 +3,15 @@ import logging
 from collections.abc import Coroutine
 from typing import Any
 
-from smoodl.domain import Job, JobError, JobOptions, JobStatus
+from smoodl.domain import (
+    Artifact,
+    DownloadStrategy,
+    Job,
+    JobError,
+    JobOptions,
+    JobStatus,
+    MediaAsset,
+)
 from smoodl.errors import InvalidStateError, NotFoundError, SmooDLError
 from smoodl.extractors.registry import ExtractorRegistry
 from smoodl.services.materializer import Materializer
@@ -11,6 +19,8 @@ from smoodl.services.selector import VariantSelector
 from smoodl.stores.base import JobStore
 
 logger = logging.getLogger(__name__)
+
+_PARALLEL_DOWNLOADS = 3
 
 
 class JobService:
@@ -124,17 +134,7 @@ class JobService:
             if job.post is None:
                 raise InvalidStateError("The job has no inspected post")
             assets = [asset for asset in job.post.assets if asset.id in set(asset_ids)]
-            artifacts = []
-            for index, asset in enumerate(assets, start=1):
-                latest = await self.get(job_id)
-                if latest.status == JobStatus.CANCELLED:
-                    return
-                variant = self._selector.select(asset.variants, job.options)
-                artifacts.append(await self._materializer.materialize(job, asset, variant))
-                job.progress = 0.5 + (index / len(assets)) * 0.5
-                job.touch()
-                await self._store.put(job)
-            job.artifacts.extend(artifacts)
+            job.artifacts.extend(await self._download(job, assets))
             job.status = JobStatus.COMPLETED
             job.progress = 1
             job.touch()
@@ -143,6 +143,32 @@ class JobService:
             raise
         except Exception as error:
             await self._fail(job_id, error)
+
+    async def _download(self, job: Job, assets: list[MediaAsset]) -> list[Artifact]:
+        slots = asyncio.Semaphore(_PARALLEL_DOWNLOADS)
+        # Each yt-dlp run is a process of its own, which a small server feels.
+        tool_slot = asyncio.Semaphore(1)
+        done = 0
+
+        async def download(asset: MediaAsset) -> Artifact:
+            nonlocal done
+            variant = self._selector.select(asset.variants, job.options)
+            async with tool_slot if variant.strategy == DownloadStrategy.YT_DLP else slots:
+                artifact = await self._materializer.materialize(job, asset, variant)
+            done += 1
+            job.progress = 0.5 + (done / len(assets)) * 0.5
+            job.touch()
+            await self._store.put(job)
+            return artifact
+
+        tasks = [asyncio.create_task(download(asset)) for asset in assets]
+        try:
+            return await asyncio.gather(*tasks)
+        finally:
+            # After a failure or a cancellation, do not leave the others running.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _fail(self, job_id: str, error: Exception) -> None:
         logger.exception("Job %s failed", job_id, exc_info=error)
