@@ -3,7 +3,7 @@ import logging
 from collections.abc import Coroutine
 from typing import Any
 
-from smoodl.domain import Job, JobError, JobOptions, JobStatus, MediaKind
+from smoodl.domain import Job, JobError, JobOptions, JobStatus
 from smoodl.errors import InvalidStateError, NotFoundError, SmooDLError
 from smoodl.extractors.registry import ExtractorRegistry
 from smoodl.services.materializer import Materializer
@@ -99,10 +99,10 @@ class JobService:
                 return
             job.post = post
             job.progress = 0.4
-            if all(asset.kind == MediaKind.VIDEO for asset in post.assets):
+            if len(post.assets) == 1:
                 job.status = JobStatus.MATERIALIZING
                 await self._store.put(job)
-                await self._materialize(job.id, [asset.id for asset in post.assets])
+                await self._materialize(job.id, [post.assets[0].id])
             else:
                 job.status = JobStatus.AWAITING_SELECTION
                 job.touch()
