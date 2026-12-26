@@ -20,7 +20,10 @@ from smoodl.stores.base import JobStore
 
 logger = logging.getLogger(__name__)
 
-_PARALLEL_DOWNLOADS = 3
+# Downloads mostly wait for the network. Each yt-dlp run is a process of its own,
+# which a server with 1 GB of memory feels.
+_PARALLEL_DOWNLOADS = 10
+_PARALLEL_TOOL_DOWNLOADS = 2
 
 
 class JobService:
@@ -146,14 +149,13 @@ class JobService:
 
     async def _download(self, job: Job, assets: list[MediaAsset]) -> list[Artifact]:
         slots = asyncio.Semaphore(_PARALLEL_DOWNLOADS)
-        # Each yt-dlp run is a process of its own, which a small server feels.
-        tool_slot = asyncio.Semaphore(1)
+        tool_slots = asyncio.Semaphore(_PARALLEL_TOOL_DOWNLOADS)
         done = 0
 
         async def download(asset: MediaAsset) -> Artifact:
             nonlocal done
             variant = self._selector.select(asset.variants, job.options)
-            async with tool_slot if variant.strategy == DownloadStrategy.YT_DLP else slots:
+            async with tool_slots if variant.strategy == DownloadStrategy.YT_DLP else slots:
                 artifact = await self._materializer.materialize(job, asset, variant)
             done += 1
             job.progress = 0.5 + (done / len(assets)) * 0.5

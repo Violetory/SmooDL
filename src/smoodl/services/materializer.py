@@ -62,6 +62,8 @@ class DefaultMaterializer:
         self._settings = settings
         self._runner = runner
         self._storage = storage
+        # Many downloads can finish together; their ffmpeg and ffprobe runs take turns.
+        self._media_tools = asyncio.Semaphore(2)
         self._settings.work_dir.mkdir(parents=True, exist_ok=True)
 
     async def materialize(
@@ -268,11 +270,12 @@ class DefaultMaterializer:
         return await asyncio.to_thread(live_photo.pack, bundle)
 
     async def _ffmpeg(self, *arguments: str | Path) -> None:
-        await self._runner.run(
-            "ffmpeg",
-            *("-nostdin", "-v", "error", "-y", *map(str, arguments)),
-            timeout_seconds=self._settings.job_timeout_seconds,
-        )
+        async with self._media_tools:
+            await self._runner.run(
+                "ffmpeg",
+                *("-nostdin", "-v", "error", "-y", *map(str, arguments)),
+                timeout_seconds=self._settings.job_timeout_seconds,
+            )
 
     async def _download_direct(
         self, current_url: str, headers: dict[str, str], destination: Path
@@ -357,16 +360,17 @@ class DefaultMaterializer:
         if shutil.which("ffprobe") is None:
             return {}
         try:
-            result = await self._runner.run(
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_streams",
-                "-of",
-                "json",
-                str(source),
-                timeout_seconds=30,
-            )
+            async with self._media_tools:
+                result = await self._runner.run(
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    str(source),
+                    timeout_seconds=30,
+                )
             data = json.loads(result.stdout)
         except (SmooDLError, json.JSONDecodeError):
             return {}

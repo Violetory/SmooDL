@@ -118,8 +118,8 @@ may offer less: Instagram's H.264 versions, the ones iOS Photos can import, are 
 post can also contain photos.
 
 A post with a single photo or video downloads at once. A post with more than one
-waits in `awaiting_selection` until `/job/materialize` names the chosen ones, and up to
-three of them are then downloaded at the same time.
+waits in `awaiting_selection` until `/job/materialize` names the chosen ones. Up to ten
+of them are then downloaded at the same time, two for videos that need `yt-dlp`.
 
 `/job/create`, `/job/get` and `/job/materialize` answer as soon as the job has a result
 or needs a selection, and after `SMOODL_JOB_WAIT_SECONDS` (25) at the latest. A client
