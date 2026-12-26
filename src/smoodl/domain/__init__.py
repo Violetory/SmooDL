@@ -1,4 +1,5 @@
 from smoodl.domain.models import (
+    MAX_VIDEO_RESOLUTION,
     Artifact,
     DownloadStrategy,
     Job,
@@ -16,6 +17,7 @@ from smoodl.domain.models import (
 )
 
 __all__ = [
+    "MAX_VIDEO_RESOLUTION",
     "Artifact",
     "DownloadStrategy",
     "Job",

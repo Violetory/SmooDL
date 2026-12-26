@@ -1,4 +1,10 @@
-from smoodl.domain import JobOptions, MediaVariant, QualityPolicy, WatermarkPolicy
+from smoodl.domain import (
+    MAX_VIDEO_RESOLUTION,
+    JobOptions,
+    MediaVariant,
+    QualityPolicy,
+    WatermarkPolicy,
+)
 from smoodl.errors import SmooDLError
 
 
@@ -17,6 +23,11 @@ class VariantSelector:
                     422,
                 )
 
+        # An unmeasured variant counts as fitting, and ranks below the measured ones.
+        candidates = [item for item in candidates if _resolution(item) <= MAX_VIDEO_RESOLUTION] or [
+            min(candidates, key=_resolution)
+        ]
+
         def score(item: MediaVariant) -> tuple[int, int, int, int, int]:
             clean = int(
                 options.watermark_policy == WatermarkPolicy.ALLOW_ANY or item.watermark == "none"
@@ -28,3 +39,9 @@ class VariantSelector:
             return clean, pixels, item.bitrate or 0, item.file_size or 0, mp4
 
         return max(candidates, key=score)
+
+
+def _resolution(item: MediaVariant) -> int:
+    if not (item.mime_type or "").startswith("video/"):
+        return 0
+    return min(item.width or 0, item.height or 0)

@@ -5,6 +5,7 @@ from typing import Any
 
 from smoodl.config import Settings
 from smoodl.domain import (
+    MAX_VIDEO_RESOLUTION,
     DownloadStrategy,
     MediaAsset,
     MediaKind,
@@ -65,6 +66,8 @@ class YtDlpExtractor:
             "--skip-download",
             "--no-warnings",
             "--no-playlist",
+            "--format-sort",
+            f"res:{MAX_VIDEO_RESOLUTION}",
             "--socket-timeout",
             str(self._settings.extractor_socket_timeout_seconds),
             "--retries", "0",

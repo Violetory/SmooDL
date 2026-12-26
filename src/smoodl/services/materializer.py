@@ -10,6 +10,7 @@ import httpx
 
 from smoodl.config import Settings
 from smoodl.domain import (
+    MAX_VIDEO_RESOLUTION,
     Artifact,
     DownloadStrategy,
     Job,
@@ -75,6 +76,9 @@ class DefaultMaterializer:
                 "--no-playlist",
                 "--no-progress",
                 "--no-warnings",
+                # The largest video up to this size, counted on its shorter side.
+                "--format-sort",
+                f"res:{MAX_VIDEO_RESOLUTION}",
                 "--merge-output-format",
                 "mkv",
                 "--output",

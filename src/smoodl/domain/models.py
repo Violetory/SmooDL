@@ -81,6 +81,11 @@ class JobOptions(BaseModel):
     playlist: bool = False
 
 
+# Videos are downloaded up to 1080p, counted on the shorter side so that it also
+# holds for portrait ones. Photos and the clips of Live Photos have no limit.
+MAX_VIDEO_RESOLUTION = 1080
+
+
 class MediaVariant(BaseModel):
     id: str = Field(default_factory=lambda: new_id("variant"))
     url: str
