@@ -6,6 +6,12 @@ from smoodl.errors import SmooDLError
 from smoodl.extractors.base import Extractor, ExtractorRejectedError
 
 
+def _priority(extractor: Extractor, url: str) -> int:
+    """Let an extractor rank itself per URL, e.g. ahead of others for photo posts."""
+    priority_for = getattr(extractor, "priority_for", None)
+    return int(priority_for(url)) if priority_for else extractor.priority
+
+
 class ExtractorRegistry:
     def __init__(
         self,
@@ -47,7 +53,11 @@ class ExtractorRegistry:
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise SmooDLError("UNSUPPORTED_URL", "A valid HTTP(S) URL is required", 422)
 
-        candidates = [extractor for extractor in self._extractors if extractor.supports(url)]
+        candidates = sorted(
+            (extractor for extractor in self._extractors if extractor.supports(url)),
+            key=lambda extractor: _priority(extractor, url),
+            reverse=True,
+        )
         if not candidates:
             raise SmooDLError(
                 "UNSUPPORTED_PLATFORM",

@@ -26,6 +26,16 @@ from smoodl.services.process import CommandRunner
 from smoodl.storage.base import ArtifactStorage
 from smoodl.storage.local import safe_filename
 
+# Names a file by what the server sent, not by what its URL suggested.
+_MEDIA_SUFFIXES = {
+    "image/jpeg": (".jpg", ".jpeg"),
+    "image/png": (".png",),
+    "image/webp": (".webp",),
+    "image/heic": (".heic",),
+    "video/mp4": (".mp4", ".m4v"),
+    "video/quicktime": (".mov",),
+}
+
 
 class Materializer(Protocol):
     async def materialize(
@@ -79,6 +89,9 @@ class DefaultMaterializer:
                 # The largest video up to this size, counted on its shorter side.
                 "--format-sort",
                 f"res:{MAX_VIDEO_RESOLUTION}",
+                # HLS videos arrive as many small files; fetching them one by one is slow.
+                "--concurrent-fragments",
+                "4",
                 "--merge-output-format",
                 "mkv",
                 "--output",
@@ -90,7 +103,9 @@ class DefaultMaterializer:
                 arguments.extend(
                     (
                         "--format",
-                        "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]",
+                        # HLS sources label their separate audio track as mp4.
+                        "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]"
+                        "/bv*[ext=mp4][vcodec^=avc1]+ba[ext=mp4]",
                         "--merge-output-format",
                         "mp4",
                     )
@@ -146,8 +161,11 @@ class DefaultMaterializer:
             directory = Path(temporary)
             filename = safe_filename(variant.filename_hint or f"media-{asset.index}")
             source = directory / filename
-            mime_type = await self._download_direct(variant, source)
-            return await self._store_artifact(
+            mime_type = await self._download_variant(variant, source)
+            suffix = _MEDIA_SUFFIXES.get(mime_type)
+            if suffix and Path(filename).suffix.lower() not in suffix:
+                filename = f"{Path(filename).stem}{suffix[0]}"
+            artifact = await self._store_artifact(
                 job=job,
                 asset=asset,
                 source=source,
@@ -155,10 +173,35 @@ class DefaultMaterializer:
                 mime_type=mime_type,
                 transformation=Transformation.NONE,
             )
+            if mime_type == "image/heic":
+                # ffprobe measures a single tile of the grid a HEIC photo is made of.
+                artifact.width, artifact.height = variant.width, variant.height
+            return artifact
 
-    async def _download_direct(self, variant: MediaVariant, destination: Path) -> str:
-        current_url = variant.url
-        headers = variant.headers
+    async def _download_variant(self, variant: MediaVariant, destination: Path) -> str:
+        # An original can be missing, too large, or of another file type than
+        # expected. Its alternatives are tried in the order they are listed.
+        urls = [variant.url, *variant.tool_metadata.get("fallback_urls", [])]
+        for position, url in enumerate(urls, start=1):
+            try:
+                mime_type = await self._download_direct(url, variant.headers, destination)
+                break
+            except SmooDLError as error:
+                if error.code != "FILE_TOO_LARGE" or position == len(urls):
+                    raise
+            except httpx.HTTPError as error:
+                if isinstance(error, httpx.HTTPStatusError) and position < len(urls):
+                    continue
+                raise SmooDLError(
+                    "DOWNLOAD_FAILED", "媒体文件下载失败，请重新解析后再试。", 502, True
+                ) from error
+        if mime_type == "application/octet-stream" and variant.mime_type:
+            mime_type = variant.mime_type
+        return mime_type
+
+    async def _download_direct(
+        self, current_url: str, headers: dict[str, str], destination: Path
+    ) -> str:
         async with httpx.AsyncClient(timeout=self._settings.http_timeout_seconds) as client:
             for _ in range(6):
                 await validate_public_url(current_url)

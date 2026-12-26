@@ -93,7 +93,8 @@ class YtDlpExtractor:
         items = [entry for entry in entries if entry] if isinstance(entries, list) else [info]
         assets: list[MediaAsset] = []
         for index, item in enumerate(items, start=1):
-            if not isinstance(item, dict):
+            # TikTok photo posts expose only their background music here.
+            if not isinstance(item, dict) or item.get("vcodec") == "none":
                 continue
             media_url = str(item.get("webpage_url") or url)
             title = _optional_string(item.get("title"))
