@@ -110,6 +110,8 @@ class JobView(BaseModel):
     post: PostView | None
     assets: list[AssetView]
     artifacts: list[ArtifactView]
+    # One ZIP with every artifact, offered when a client can save them all to Photos.
+    bundle_url: str | None
     error: ErrorView | None
 
 

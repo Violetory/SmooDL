@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from smoodl.api.schemas import ArtifactView, AssetView, ErrorView, JobView, PostView
 from smoodl.config import Settings
 from smoodl.domain import Job, Transformation
+from smoodl.services.bundle import can_bundle
 from smoodl.services.tokens import TokenService
 
 
@@ -68,6 +69,15 @@ class JobPresenter:
                 )
             )
 
+        bundle_url = None
+        if can_bundle(job):
+            token = self._tokens.issue(
+                scope="bundle",
+                subject=job.id,
+                ttl_seconds=self._settings.download_token_ttl_seconds,
+            )
+            bundle_url = f"{base}/file/bundle?token={token}"
+
         return JobView(
             id=job.id,
             status=job.status,
@@ -88,6 +98,7 @@ class JobPresenter:
             ),
             assets=assets,
             artifacts=artifacts,
+            bundle_url=bundle_url,
             error=(
                 ErrorView(
                     code=job.error.code,

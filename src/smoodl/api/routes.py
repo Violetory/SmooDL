@@ -24,6 +24,7 @@ from smoodl.api.schemas import (
 from smoodl.container import AppContainer
 from smoodl.domain import Job, JobStatus
 from smoodl.errors import NotFoundError, SmooDLError
+from smoodl.services.bundle import build_bundle, can_bundle, read_bundle
 from smoodl.services.network import open_public_stream
 from smoodl.services.tokens import InvalidTokenError
 
@@ -154,6 +155,28 @@ async def download_file(request: Request, token: str = Query(min_length=1)) -> F
         path,
         media_type=artifact.mime_type,
         filename=artifact.filename,
+    )
+
+
+@router.get("/file/bundle")
+async def download_bundle(request: Request, token: str = Query(min_length=1)) -> StreamingResponse:
+    container = _container(request)
+    try:
+        payload = container.tokens.verify(token, scope="bundle")
+    except InvalidTokenError as error:
+        raise SmooDLError("INVALID_TOKEN", str(error), 401) from error
+    job = await container.jobs.get(payload.subject)
+    files = [(container.storage.resolve(item.storage_key), item.filename) for item in job.artifacts]
+    if not can_bundle(job) or not all(path.is_file() for path, _ in files):
+        raise NotFoundError("Bundle")
+    bundle, size = await asyncio.to_thread(build_bundle, files, container.settings.work_dir)
+    return StreamingResponse(
+        read_bundle(bundle),
+        media_type="application/zip",
+        headers={
+            "Content-Length": str(size),
+            "Content-Disposition": 'attachment; filename="SmooDL.zip"',
+        },
     )
 
 
