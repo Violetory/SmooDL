@@ -95,6 +95,7 @@ class GalleryDlExtractor:
             # Resolve short links such as pin.it and include fallback URLs.
             "--resolve-json",
             "--option", "output.private=true",
+            "--option", "extractor.twitter.previews=true",
             "--http-timeout", str(self._settings.extractor_socket_timeout_seconds),
             "--retries", "0",
         ]
@@ -118,7 +119,10 @@ class GalleryDlExtractor:
             if message[0] == _ERROR:
                 failure = message[1]
                 raise command_error("gallery-dl", f"{failure['error']}: {failure['message']}")
-            if message[0] == _MEDIA and (
+            if message[0] == _MEDIA and message[2].get("type") == "preview" and assets:
+                # X lists the preview image of a video right after it.
+                assets[-1].thumbnail_url = _thumbnail_url(str(message[1]))
+            elif message[0] == _MEDIA and (
                 asset := _asset(len(assets) + 1, str(message[1]), message[2])
             ):
                 assets.append(asset)
@@ -149,7 +153,7 @@ def _asset(index: int, url: str, metadata: dict[str, Any]) -> MediaAsset | None:
     # X names only its largest copy here. yt-dlp can fetch the 1080p one instead.
     size = re.search(r"//video\.twimg\.com/.+/(\d+)x(\d+)/", url)
     if size and min(map(int, size.groups())) > MAX_VIDEO_RESOLUTION:
-        url = f"https://x.com/i/web/status/{metadata['tweet_id']}/video/{metadata['num']}"
+        url = f"https://x.com/i/web/status/{metadata['tweet_id']}/video/{index}"
         strategy = DownloadStrategy.YT_DLP
 
     kind = MediaKind.VIDEO if extension in _VIDEO_EXTENSIONS else MediaKind.IMAGE
@@ -161,7 +165,9 @@ def _asset(index: int, url: str, metadata: dict[str, Any]) -> MediaAsset | None:
         index=index,
         kind=kind,
         title=f"Media {index}",
-        thumbnail_url=url if kind == MediaKind.IMAGE else None,
+        thumbnail_url=(
+            _thumbnail_url(url) if kind == MediaKind.IMAGE else metadata.get("display_url")
+        ),
         variants=[
             MediaVariant(
                 url=url,
@@ -179,6 +185,16 @@ def _asset(index: int, url: str, metadata: dict[str, Any]) -> MediaAsset | None:
             )
         ],
     )
+
+
+def _thumbnail_url(url: str) -> str:
+    """Address a small copy of a photo, as the client loads one for every choice."""
+    host = urlparse(url).hostname
+    if host == "pbs.twimg.com":
+        return url.replace("name=orig", "name=small")
+    if host == "i.pinimg.com":
+        return url.replace("/originals/", "/474x/")
+    return url
 
 
 def _platform_from_url(url: str) -> str:
