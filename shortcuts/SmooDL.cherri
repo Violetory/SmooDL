@@ -75,6 +75,7 @@ const createdRaw = jsonRequest(
     {
         "url": "{@sourceURL}",
         "quality": "ios_compatible",
+        "live_photos": true,
         "watermark_policy": "prefer_clean",
         "playlist": false
     },
@@ -221,10 +222,17 @@ repeat attempt for 300 {
             const downloadedFile = downloadURL(@downloadURL)
             const namedFile = setName(downloadedFile, @filename)
 
-            if @saveTarget == "photos" {
-                savePhoto(namedFile)
+            if @saveTarget == "live_photo" {
+                // The archive holds one .pvt package, which Photos imports as a
+                // Live Photo instead of a separate picture and video.
+                const livePhoto = extractArchive(downloadedFile)
+                savePhoto(livePhoto)
             } else {
-                saveFile("SmooDL/{@jobID}/{@filename}", namedFile, false)
+                if @saveTarget == "photos" {
+                    savePhoto(namedFile)
+                } else {
+                    saveFile("SmooDL/{@jobID}/{@filename}", namedFile, false)
+                }
             }
             @savedCount += 1
         }
