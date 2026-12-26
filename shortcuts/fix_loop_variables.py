@@ -1,8 +1,13 @@
-"""Correct Cherri 2.3's separate counters to Apple's shared loop depth.
+"""Correct two parts of Cherri 2.3's output before signing.
+
+Loop variables: separate counters become Apple's shared loop depth.
 
 Apple names Repeat Item/Index using all enclosing repeat actions. Cherri counts
 repeat.each and repeat.count separately, so a foreach inside a polling loop
 silently references an empty Repeat Item instead of Repeat Item 2.
+
+File details: Get Details of Files reads its file from WFInput. Cherri writes
+WFFolder, which leaves the action without a file and returns nothing.
 """
 
 import plistlib
@@ -50,8 +55,17 @@ def fix_loop_variables(workflow: dict) -> None:
         raise ValueError("Unclosed repeat actions")
 
 
+def fix_file_details(workflow: dict) -> None:
+    for action in workflow["WFWorkflowActions"]:
+        if action["WFWorkflowActionIdentifier"] == "is.workflow.actions.properties.files":
+            params = action["WFWorkflowActionParameters"]
+            if "WFFolder" in params:
+                params["WFInput"] = params.pop("WFFolder")
+
+
 if __name__ == "__main__":
     path = Path(sys.argv[1])
     workflow = plistlib.loads(path.read_bytes())
     fix_loop_variables(workflow)
+    fix_file_details(workflow)
     path.write_bytes(plistlib.dumps(workflow))

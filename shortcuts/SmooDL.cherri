@@ -207,6 +207,28 @@ repeat attempt for 300 {
         }
         @savedCount = 0
 
+        // Several files come as one ZIP, which saves a request for each of them.
+        // Without one, or if it does not unpack completely, fetch them one by one.
+        // Extract Archive stops the shortcut on anything but an archive, such as
+        // an error reply, so check the file type first.
+        const bundleURLValue = getValue(@jobResponse, "bundle_url")
+        @bundleURL = "{bundleURLValue}"
+        if @bundleURL {
+            const artifactCount = count(artifactsRaw)
+            const bundle = downloadURL(@bundleURL)
+            const bundleExtension = getFileDetail(bundle, "File Extension")
+            @bundleType = "{bundleExtension}"
+            if @bundleType == "zip" {
+                const bundledFiles = extractArchive(bundle)
+                const bundledCount = count(bundledFiles)
+                if bundledCount == artifactCount {
+                    savePhoto(bundledFiles)
+                    showNotification("已保存 {bundledCount} 个文件", "SmooDL")
+                    stop()
+                }
+            }
+        }
+
         for artifactRaw in artifactsRaw {
             const artifact = getDictionary(@artifactRaw)
             const downloadURLValue = getValue(artifact, "download_url")

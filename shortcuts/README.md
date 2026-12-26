@@ -41,6 +41,7 @@ shortcuts/build.sh http://127.0.0.1:8000
 - Watermark policy: `prefer_clean`
 - Single photo or video: saved without asking
 - Several: preview and select; all are selected initially
+- Several files: downloaded as one ZIP and unpacked on the device; one by one if the server offers no ZIP, replies with something else, or it does not unpack completely
 - Compatible images and videos: saved to Photos
 - Other original-quality containers: saved under `iCloud Drive/Shortcuts/SmooDL/<job ID>/`, without overwriting existing files
 - Server errors: displays the API error; a missing API key gets a dedicated explanation
@@ -59,7 +60,8 @@ For updates, rebuild and import the signed file, choose **Share → Copy iCloud 
 
 ### Runtime compatibility
 
-The build corrects Cherri 2.3's loop variable names before signing. Apple counts
+The build corrects Cherri 2.3's loop variable names, and the input field of Get
+Details of Files, before signing. Apple counts
 all enclosing repeat actions; an item loop inside the polling loop must use
 `Repeat Item 2`. The native macOS Shortcut runtime was used to reproduce and
 verify this fix. Do not distribute a raw compiler output without this step.
