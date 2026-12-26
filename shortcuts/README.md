@@ -52,11 +52,11 @@ Cancelling the native picker stops the Shortcut; it does not send a cancellation
 
 ## Installation URL
 
-Install from [smoodl.violetcho.com/install](https://smoodl.violetcho.com/install). This entry redirects (302, no-store) to [the iCloud release](https://www.icloud.com/shortcuts/380b48bdbf2d42f4acbfa3fcc73f195a). The installed shortcut is currently named **SmooDL 2**. Choose **Add Shortcut**, fill the **SmooDL API Key** setup field, and confirm. The service URL is already set.
+Install from [smoodl.violetcho.com/install](https://smoodl.violetcho.com/install). This entry redirects (302, no-store) to [the iCloud release](https://www.icloud.com/shortcuts/8912b085121440a6a086fdda3266fe59). The installed shortcut is named **SmooDL**. Choose **Add Shortcut**, fill the **SmooDL API Key** setup field, and confirm. The service URL is already set.
 
 The production service keeps authentication enabled. `SMOODL_SHORTCUT_API_KEY` is an optional separate credential accepted alongside `SMOODL_API_KEY`, with the same API access; it is not a separate user account or job namespace. Rotate or clear the Shortcut key in the server `.env` and recreate the service to revoke it while leaving the original key valid. Keep at least the main key configured on the public deployment.
 
-For updates, rebuild and import the signed file, choose **Share → Copy iCloud Link**, and replace the redirect target in `deploy/nginx-smoodl.conf`. Verify the published iCloud template still has an empty key field. The explicit introductory Comment action is required with Cherri 2.3.0: it prevents the compiler from omitting `ActionIndex=0`, which would cause Apple to discard the import question.
+For updates, rebuild and import the signed file, choose **Replace** so that only one **SmooDL** remains and the release keeps that name, choose **Share → Copy iCloud Link**, and replace the redirect target in `deploy/nginx-smoodl.conf`. Verify the published iCloud template still has an empty key field. The explicit introductory Comment action is required with Cherri 2.3.0: it prevents the compiler from omitting `ActionIndex=0`, which would cause Apple to discard the import question.
 
 ### Runtime compatibility
 

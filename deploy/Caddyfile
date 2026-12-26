@@ -2,7 +2,7 @@
     @install path /install /install/
     handle @install {
         header Cache-Control "no-store"
-        redir https://www.icloud.com/shortcuts/380b48bdbf2d42f4acbfa3fcc73f195a 302
+        redir https://www.icloud.com/shortcuts/8912b085121440a6a086fdda3266fe59 302
     }
     handle {
         reverse_proxy smoodl:8082 {
